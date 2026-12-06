@@ -10,6 +10,7 @@ orientation = portrait
 android.api = 33
 android.minapi = 24
 android.archs = arm64-v8a
+android.accept_sdk_license = True
 android.permissions =
 android.gradle_dependencies =
 android.enable_androidx = True
