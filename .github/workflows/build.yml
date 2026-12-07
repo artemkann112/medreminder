@@ -35,15 +35,19 @@ jobs:
       - name: Prepare Android SDK (stable build-tools)
         run: |
           SDK_DIR=$HOME/.buildozer/android/platform/android-sdk
-          if [ -f "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-            echo "SDK already prepared"
-            exit 0
-          fi
           mkdir -p $SDK_DIR
-          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-          unzip -q commandlinetools-linux-11076708_latest.zip -d $SDK_DIR/cmdline-tools
-          mv $SDK_DIR/cmdline-tools/cmdline-tools $SDK_DIR/cmdline-tools/latest
-          yes | $SDK_DIR/cmdline-tools/latest/bin/sdkmanager --sdk_root=$SDK_DIR "platform-tools" "build-tools;34.0.0" "platforms;android-33" > /dev/null
+          if [ ! -f "$SDK_DIR/build-tools/34.0.0/aidl" ]; then
+            if [ ! -f "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+              wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+              unzip -q commandlinetools-linux-11076708_latest.zip -d $SDK_DIR/cmdline-tools
+              mv $SDK_DIR/cmdline-tools/cmdline-tools $SDK_DIR/cmdline-tools/latest
+            fi
+            yes | $SDK_DIR/cmdline-tools/latest/bin/sdkmanager --sdk_root=$SDK_DIR "platform-tools" "build-tools;34.0.0" "platforms;android-33" > /dev/null
+          fi
+          mkdir -p $SDK_DIR/tools/bin
+          cp -r $SDK_DIR/cmdline-tools/latest/bin/. $SDK_DIR/tools/bin/
+          cp -r $SDK_DIR/cmdline-tools/latest/lib $SDK_DIR/tools/
+          echo "SDK готов: build-tools 34.0.0 и sdkmanager на обоих путях"
 
       - name: Install system packages
         run: |
