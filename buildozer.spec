@@ -13,7 +13,6 @@ android.archs = arm64-v8a
 android.skip_update = True
 android.accept_sdk_license = True
 android.permissions =
-android.gradle_dependencies =
 android.enable_androidx = True
 
 [buildozer]
