@@ -15,6 +15,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Cache build tools
+        uses: actions/cache@v4
+        with:
+          path: ~/.buildozer
+          key: buildozer-android-v1
+
       - name: Set up Python 3.10
         uses: actions/setup-python@v5
         with:
@@ -25,6 +31,19 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+
+      - name: Prepare Android SDK (stable build-tools)
+        run: |
+          SDK_DIR=$HOME/.buildozer/android/platform/android-sdk
+          if [ -f "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            echo "SDK already prepared"
+            exit 0
+          fi
+          mkdir -p $SDK_DIR
+          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q commandlinetools-linux-11076708_latest.zip -d $SDK_DIR/cmdline-tools
+          mv $SDK_DIR/cmdline-tools/cmdline-tools $SDK_DIR/cmdline-tools/latest
+          yes | $SDK_DIR/cmdline-tools/latest/bin/sdkmanager --sdk_root=$SDK_DIR "platform-tools" "build-tools;34.0.0" "platforms;android-33" > /dev/null
 
       - name: Install system packages
         run: |
