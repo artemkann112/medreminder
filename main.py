@@ -1,7 +1,7 @@
 from kivy.app import App
 from kivy.metrics import dp, sp
-from kivy.properties import ListProperty
 from kivy.clock import Clock
+from kivy.core.window import Window
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.label import Label
@@ -12,20 +12,27 @@ from kivy.uix.gridlayout import GridLayout
 from kivy.uix.popup import Popup
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.image import Image as KivyImage
-from kivy.graphics import Color, Rectangle, RoundedRectangle
+from kivy.graphics import Color, Rectangle
 from datetime import date, timedelta, datetime
 import json
 import os
 import calendar
+
+# Клавиатура не должна ломать экран
+try:
+    Window.softinput_mode = 'below_target'
+except Exception:
+    pass
 
 MONTHS_RU = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
              "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
 DAYS_RU = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
 DAYS_FULL_RU = ["Понедельник", "Вторник", "Среда", "Четверг",
                 "Пятница", "Суббота", "Воскресенье"]
+MED_TIMES = ("Завтрак", "Обед", "Ужин")
 
 # Палитра: спокойная салатовая гамма
-ACCENT = (0.49, 0.72, 0.34, 1)
+ACCENT = (0.45, 0.70, 0.29, 1)
 GREEN = (0.27, 0.55, 0.30, 1)
 ORANGE = (0.90, 0.55, 0.25, 1)
 RED = (0.85, 0.38, 0.35, 1)
@@ -38,31 +45,16 @@ PALE_CREAM = (0.97, 0.92, 0.72, 1)
 BG = (0.96, 0.97, 0.93, 1)
 
 
-class RoundedButton(Button):
-    bg_color = ListProperty(ACCENT)
-
-    def __init__(self, **kwargs):
-        self.background_normal = ''
-        self.background_down = ''
-        super().__init__(**kwargs)
-        if 'font_size' not in kwargs:
-            self.font_size = sp(16)
-        self.color = kwargs.get('color', WHITE)
-        with self.canvas.before:
-            self._col = Color(rgba=self.bg_color)
-            self._rrect = RoundedRectangle(radius=[dp(16)])
-        self.bind(pos=self._sync, size=self._sync, bg_color=self._sync_color)
-
-    def _sync(self, *a):
-        self._rrect.pos = self.pos
-        self._rrect.size = self.size
-
-    def _sync_color(self, *a):
-        self._col.rgba = self.bg_color
+def colored_button(text, bg=ACCENT, fg=WHITE, size=16, bold=False, **kw):
+    """Надёжно окрашенная кнопка: цвет через background_color."""
+    btn = Button(text=text, font_size=sp(size),
+                 background_color=bg, color=fg, bold=bold, **kw)
+    return btn
 
 
 class MedApp(App):
     def build(self):
+        self.title = "MedReminder"
         os.makedirs(self.user_data_dir, exist_ok=True)
         self.data_file = os.path.join(self.user_data_dir, "meds_data.json")
         self.name_file = os.path.join(self.user_data_dir, "user_name.json")
@@ -73,7 +65,7 @@ class MedApp(App):
         self.view_year = today.year
         self.view_month = today.month
         self.selected_date = today
-        self.current_meal_time = "Завтрак"
+        self.meal_sel = {"Завтрак": True, "Обед": False, "Ужин": False}
         self.selected_med = None
         self.history_filter = "Все лекарства"
 
@@ -88,7 +80,6 @@ class MedApp(App):
     def build_splash(self):
         lay = FloatLayout()
 
-        # Фон в цвет палитры (на случай, если картинка не найдена)
         with lay.canvas.before:
             lay._bg_col = Color(rgba=BG)
             lay._bg_rect = Rectangle()
@@ -98,7 +89,6 @@ class MedApp(App):
             lay._bg_rect.size = inst.size
         lay.bind(pos=sync_bg, size=sync_bg)
 
-        # Картинка с пилюлями на весь экран
         splash_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "splash.png")
         if os.path.exists(splash_path):
             img = KivyImage(source=splash_path,
@@ -106,12 +96,11 @@ class MedApp(App):
             img.size_hint = (1, 1)
             lay.add_widget(img)
 
-        # Полупрозрачная карточка с текстом
         card = FloatLayout(size_hint=(0.9, None), height=dp(170),
                            pos_hint={'center_x': 0.5, 'center_y': 0.60})
         with card.canvas.before:
             ccol = Color(rgba=(1, 1, 1, 0.85))
-            crect = RoundedRectangle(radius=[dp(28)])
+            crect = RoundedRectangle(radius=[dp(28)]) if False else Rectangle()
 
         def sync_card(inst, *a):
             crect.pos = inst.pos
@@ -135,19 +124,11 @@ class MedApp(App):
         )
         card.add_widget(subtitle)
 
-        divider = Label(
-            text="· · ·",
-            font_size=sp(22), color=ACCENT,
-            size_hint=(1, None), height=dp(26),
-            pos_hint={'center_x': 0.5, 'top': 0.38}
-        )
-        card.add_widget(divider)
-
         credits = Label(
             text="Сделал: artemkann112",
             font_size=sp(18), bold=True, color=DARK,
             size_hint=(1, None), height=dp(32),
-            pos_hint={'center_x': 0.5, 'top': 0.16}
+            pos_hint={'center_x': 0.5, 'top': 0.20}
         )
         card.add_widget(credits)
 
@@ -162,16 +143,13 @@ class MedApp(App):
     # ---------- Построение главного экрана ----------
     def build_main_ui(self):
         root = BoxLayout(orientation='vertical',
-                         padding=dp(14), spacing=dp(8))
+                         padding=dp(12), spacing=dp(8))
 
         with root.canvas.before:
             self._bg_col = Color(rgba=BG)
             self._bg_rect = Rectangle()
 
-        def sync_bg(inst, *a):
-            self._bg_rect.pos = inst.pos
-            self._bg_rect.size = inst.size
-        root.bind(pos=sync_bg, size=sync_bg)
+        root.bind(pos=self._sync_bg, size=self._sync_bg)
 
         # --- Приветствие ---
         self.greeting_label = Label(
@@ -183,10 +161,8 @@ class MedApp(App):
 
         # --- Вкладки ---
         tabs = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(8))
-        self.tab_cal_btn = RoundedButton(text="Календарь", font_size=sp(18),
-                                         bg_color=ACCENT)
-        self.tab_hist_btn = RoundedButton(text="История", font_size=sp(18),
-                                          bg_color=LIGHT, color=DARK)
+        self.tab_cal_btn = colored_button("Календарь", bg=ACCENT, size=18, bold=True)
+        self.tab_hist_btn = colored_button("История", bg=LIGHT, fg=DARK, size=18, bold=True)
         self.tab_cal_btn.bind(on_press=lambda x: self.switch_tab("calendar"))
         self.tab_hist_btn.bind(on_press=lambda x: self.switch_tab("history"))
         tabs.add_widget(self.tab_cal_btn)
@@ -199,17 +175,17 @@ class MedApp(App):
         # ================= КАЛЕНДАРЬ =================
         self.cal_view = BoxLayout(orientation='vertical', spacing=dp(8))
 
-        cal_header = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
-        prev_btn = RoundedButton(text="<", font_size=sp(24),
-                                 size_hint_x=None, width=dp(60), bg_color=LIGHT, color=DARK)
+        cal_header = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(8))
+        prev_btn = colored_button("<", bg=LIGHT, fg=DARK, size=26, bold=True,
+                                  size_hint_x=None, width=dp(64))
         prev_btn.bind(on_press=lambda x: self.change_month(-1))
-        next_btn = RoundedButton(text=">", font_size=sp(24),
-                                 size_hint_x=None, width=dp(60), bg_color=LIGHT, color=DARK)
+        next_btn = colored_button(">", bg=LIGHT, fg=DARK, size=26, bold=True,
+                                  size_hint_x=None, width=dp(64))
         next_btn.bind(on_press=lambda x: self.change_month(1))
         self.month_label = Label(text="", bold=True,
-                                 font_size=sp(20), color=DARK)
-        today_btn = RoundedButton(text="Сегодня", font_size=sp(15),
-                                  size_hint_x=None, width=dp(115), bg_color=PALE_CREAM, color=DARK)
+                                 font_size=sp(22), color=DARK)
+        today_btn = colored_button("Сегодня", bg=PALE_CREAM, fg=DARK, size=14,
+                                   size_hint_x=None, width=dp(110))
         today_btn.bind(on_press=lambda x: self.go_today())
         cal_header.add_widget(prev_btn)
         cal_header.add_widget(self.month_label)
@@ -217,7 +193,7 @@ class MedApp(App):
         cal_header.add_widget(today_btn)
         self.cal_view.add_widget(cal_header)
 
-        self.cell_h = dp(44)
+        self.cell_h = dp(46)
         self.cell_sp = dp(3)
         self.cal_grid = GridLayout(cols=7, size_hint_y=None,
                                    height=7 * self.cell_h + 6 * self.cell_sp,
@@ -228,14 +204,19 @@ class MedApp(App):
                                     font_size=sp(15), bold=True, color=DARK)
         self.cal_view.add_widget(self.selected_label)
 
-        meal_buttons = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
-        self.meal_btn = {}
-        for meal_time in ("Завтрак", "Обед", "Ужин"):
-            btn = RoundedButton(text=meal_time, font_size=sp(16), bg_color=ACCENT)
-            btn.bind(on_press=lambda x, mt=meal_time: self.select_meal_time(mt))
-            meal_buttons.add_widget(btn)
-            self.meal_btn[meal_time] = btn
-        self.cal_view.add_widget(meal_buttons)
+        # Выбор приёмов пищи (можно несколько)
+        meals_label = Label(text="Когда пить:", size_hint_y=None, height=dp(24),
+                            font_size=sp(14), bold=True, color=DARK)
+        self.cal_view.add_widget(meals_label)
+
+        meals_row = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(8))
+        self.meal_toggle = {}
+        for mt in MED_TIMES:
+            b = colored_button(mt, bg=ACCENT, size=15, bold=True)
+            b.bind(on_press=lambda x, m=mt: self.toggle_meal(m))
+            self.meal_toggle[mt] = b
+            meals_row.add_widget(b)
+        self.cal_view.add_widget(meals_row)
 
         self.name_input = TextInput(hint_text="Название лекарства",
                                     size_hint_y=None, height=dp(52),
@@ -248,24 +229,34 @@ class MedApp(App):
         self.note_input = TextInput(hint_text="Примечание (напр. за 30 минут до еды)",
                                     size_hint_y=None, height=dp(52),
                                     font_size=sp(16), padding=[dp(12), dp(14), dp(12), 0])
-        self.days_input = TextInput(hint_text="Сколько дней пить (напр. 15)",
-                                    input_filter='int',
-                                    size_hint_y=None, height=dp(52),
-                                    font_size=sp(16), padding=[dp(12), dp(14), dp(12), 0])
 
-        action_row = BoxLayout(size_hint_y=None, height=dp(58), spacing=dp(8))
-        add_btn = RoundedButton(text="+ Добавить", font_size=sp(18), bg_color=GREEN)
+        # Количество дней с кнопками − и +
+        days_row = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(8))
+        days_lbl = Label(text="Дней:", size_hint_x=None, width=dp(70),
+                         font_size=sp(15), bold=True, color=DARK)
+        b_min = colored_button("−", bg=ORANGE, size=24, bold=True,
+                               size_hint_x=None, width=dp(64))
+        b_min.bind(on_press=lambda x: self.bump_days(-1))
+        self.days_input = TextInput(hint_text="напр. 15", input_filter='int',
+                                    font_size=sp(16))
+        b_plus = colored_button("+", bg=ACCENT, size=24, bold=True,
+                                size_hint_x=None, width=dp(64))
+        b_plus.bind(on_press=lambda x: self.bump_days(+1))
+        days_row.add_widget(days_lbl)
+        days_row.add_widget(b_min)
+        days_row.add_widget(self.days_input)
+        days_row.add_widget(b_plus)
+        self.cal_view.add_widget(days_row)
+
+        add_btn = colored_button("＋  Добавить лекарство", bg=GREEN, size=19, bold=True,
+                                 size_hint_y=None, height=dp(56))
         add_btn.bind(on_press=self.add_med)
-        dec_btn = RoundedButton(text="− Убавить", font_size=sp(18), bg_color=ORANGE)
-        dec_btn.bind(on_press=self.decrease_med)
-        action_row.add_widget(add_btn)
-        action_row.add_widget(dec_btn)
+        self.cal_view.add_widget(add_btn)
 
-        self.cal_view.add_widget(self.name_input)
-        self.cal_view.add_widget(self.meal_spinner)
-        self.cal_view.add_widget(self.note_input)
-        self.cal_view.add_widget(self.days_input)
-        self.cal_view.add_widget(action_row)
+        dec_btn = colored_button("− Убавить срок (для выбранного)", bg=ORANGE, size=15,
+                                 size_hint_y=None, height=dp(46))
+        dec_btn.bind(on_press=self.decrease_med)
+        self.cal_view.add_widget(dec_btn)
 
         self.list_title = Label(text="", size_hint_y=None, height=dp(28),
                                 font_size=sp(15), bold=True, color=DARK)
@@ -294,8 +285,8 @@ class MedApp(App):
                                   font_size=sp(16), bold=True, color=DARK)
         self.hist_view.add_widget(self.hist_counter)
 
-        export_btn = RoundedButton(text="Экспорт в файл", font_size=sp(16),
-                                   size_hint_y=None, height=dp(50), bg_color=ACCENT)
+        export_btn = colored_button("Экспорт в файл", bg=ACCENT, size=16,
+                                    size_hint_y=None, height=dp(50))
         export_btn.bind(on_press=self.export_history)
         self.hist_view.add_widget(export_btn)
 
@@ -308,12 +299,16 @@ class MedApp(App):
         self.current_tab = "calendar"
         self.content.add_widget(self.cal_view)
 
-        self.update_buttons()
+        self.update_meal_toggles()
         self.build_calendar()
         self.refresh_list()
         self.update_filter_values()
 
         return root
+
+    def _sync_bg(self, inst, *a):
+        self._bg_rect.pos = inst.pos
+        self._bg_rect.size = inst.size
 
     # ---------- Имя пользователя ----------
     def load_name(self):
@@ -343,8 +338,8 @@ class MedApp(App):
                                font_size=sp(17), padding=[dp(12), dp(15), dp(12), 0])
         content.add_widget(name_input)
 
-        ok_btn = RoundedButton(text="Сохранить", font_size=sp(18),
-                               size_hint_y=None, height=dp(54), bg_color=GREEN)
+        ok_btn = colored_button("Сохранить", bg=GREEN, size=18, bold=True,
+                                size_hint_y=None, height=dp(54))
         content.add_widget(ok_btn)
 
         popup = Popup(title="Добро пожаловать!", title_size=sp(18), content=content,
@@ -369,25 +364,33 @@ class MedApp(App):
         self.content.clear_widgets()
         if tab == "calendar":
             self.content.add_widget(self.cal_view)
-            self.tab_cal_btn.bg_color = ACCENT
+            self.tab_cal_btn.background_color = ACCENT
             self.tab_cal_btn.color = WHITE
-            self.tab_hist_btn.bg_color = LIGHT
+            self.tab_hist_btn.background_color = LIGHT
             self.tab_hist_btn.color = DARK
         else:
             self.content.add_widget(self.hist_view)
-            self.tab_cal_btn.bg_color = LIGHT
+            self.tab_cal_btn.background_color = LIGHT
             self.tab_cal_btn.color = DARK
-            self.tab_hist_btn.bg_color = ACCENT
+            self.tab_hist_btn.background_color = ACCENT
             self.tab_hist_btn.color = WHITE
             self.update_filter_values()
             self.build_history()
 
     # ---------- Данные ----------
     def load_data(self):
+        meds = []
         if os.path.exists(self.data_file):
-            with open(self.data_file, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        return []
+            try:
+                with open(self.data_file, 'r', encoding='utf-8') as f:
+                    meds = json.load(f)
+            except Exception:
+                meds = []
+        for m in meds:
+            if "meals" not in m:
+                m["meals"] = [m.get("meal_time", "Завтрак")]
+            m.setdefault("taken", [])
+        return meds
 
     def save_data(self):
         with open(self.data_file, 'w', encoding='utf-8') as f:
@@ -451,8 +454,7 @@ class MedApp(App):
             else:
                 bg, fg = LIGHT, DARK
             text = f"{day}•" if has_meds else str(day)
-            btn = RoundedButton(text=text, font_size=sp(17),
-                                bg_color=bg, color=fg)
+            btn = colored_button(text, bg=bg, fg=fg, size=17, bold=True)
             btn.bind(on_press=lambda x, dd=d: self.select_date(dd))
             self.cal_grid.add_widget(btn)
 
@@ -466,25 +468,37 @@ class MedApp(App):
         self.build_calendar()
         self.refresh_list()
 
-    # ---------- Приём пищи ----------
-    def select_meal_time(self, meal_time):
-        self.current_meal_time = meal_time
-        self.selected_med = None
-        self.update_buttons()
-        self.refresh_list()
+    # ---------- Выбор приёмов пищи ----------
+    def toggle_meal(self, mt):
+        self.meal_sel[mt] = not self.meal_sel[mt]
+        self.update_meal_toggles()
 
-    def update_buttons(self):
-        for mt, btn in self.meal_btn.items():
-            active = mt == self.current_meal_time
-            btn.bg_color = ACCENT if active else LIGHT
-            btn.color = WHITE if active else DARK
+    def update_meal_toggles(self):
+        for mt, b in self.meal_toggle.items():
+            on = self.meal_sel[mt]
+            b.background_color = ACCENT if on else LIGHT
+            b.color = WHITE if on else DARK
+
+    # ---------- Кнопки дней ----------
+    def bump_days(self, delta):
+        try:
+            val = int(self.days_input.text.strip() or "0")
+        except ValueError:
+            val = 0
+        val = max(1, val + delta)
+        self.days_input.text = str(val)
 
     # ---------- Добавить ----------
     def add_med(self, instance):
         name = self.name_input.text.strip()
         days_text = self.days_input.text.strip()
+        meals = [mt for mt in MED_TIMES if self.meal_sel[mt]]
+
         if not name:
             self.list_title.text = "Введите название лекарства"
+            return
+        if not meals:
+            self.list_title.text = "Выберите, когда пить (нажмите Завтрак/Обед/Ужин)"
             return
         try:
             days = int(days_text)
@@ -498,7 +512,7 @@ class MedApp(App):
         end = start + timedelta(days=days - 1)
         med = {
             "name": name,
-            "meal_time": self.current_meal_time,
+            "meals": meals,
             "meal": self.meal_spinner.text,
             "note": self.note_input.text.strip(),
             "start": start.isoformat(),
@@ -514,12 +528,12 @@ class MedApp(App):
         self.build_calendar()
         self.refresh_list()
         self.update_filter_values()
-        self.list_title.text = f"«{name}» добавлено до {end.strftime('%d.%m')}"
+        self.list_title.text = f"«{name}» добавлено: {', '.join(meals)}, до {end.strftime('%d.%m')} — точки на календаре"
 
     # ---------- Убавить ----------
     def decrease_med(self, instance):
         if not self.selected_med:
-            self.list_title.text = "Сначала выберите лекарство в списке"
+            self.list_title.text = "Сначала нажмите «Выбрать» у лекарства в списке"
             return
         med = self.selected_med
         start = date.fromisoformat(med["start"])
@@ -541,8 +555,8 @@ class MedApp(App):
         lbl.bind(size=lbl.setter('text_size'))
         content.add_widget(lbl)
         btns = BoxLayout(size_hint_y=None, height=dp(54), spacing=dp(10))
-        yes_btn = RoundedButton(text="Да, удалить", font_size=sp(16), bg_color=RED)
-        no_btn = RoundedButton(text="Отмена", font_size=sp(16), bg_color=LIGHT, color=DARK)
+        yes_btn = colored_button("Да, удалить", bg=RED, size=16, bold=True)
+        no_btn = colored_button("Отмена", bg=LIGHT, fg=DARK, size=16)
         btns.add_widget(yes_btn)
         btns.add_widget(no_btn)
         content.add_widget(btns)
@@ -569,20 +583,19 @@ class MedApp(App):
         no_btn.bind(on_press=on_no)
         popup.open()
 
-    # ---------- Список (календарь) ----------
+    # ---------- Список на день ----------
     def refresh_list(self):
         self.list_layout.clear_widgets()
         d_iso = self.selected_date.isoformat()
         self.selected_label.text = f"Выбрано: {self.selected_date.strftime('%d.%m.%Y')}"
-        self.list_title.text = f"На {self.selected_date.strftime('%d.%m')} — {self.current_meal_time.lower()}:"
+        self.list_title.text = f"Лекарства на {self.selected_date.strftime('%d.%m')}:" if self.meds else ""
 
         filtered = [
             m for m in self.meds
-            if m.get("meal_time") == self.current_meal_time
-            and m.get("start", "0000-00-00") <= d_iso <= m.get("end", "9999-99-99")
+            if m.get("start", "0000-00-00") <= d_iso <= m.get("end", "9999-99-99")
         ]
         order = {"До еды": 0, "Во время еды": 1, "После еды": 2}
-        filtered.sort(key=lambda m: order.get(m["meal"], 3))
+        filtered.sort(key=lambda m: order.get(m.get("meal", ""), 3))
 
         if not filtered:
             empty = Label(text="На этот день ничего не назначено",
@@ -594,17 +607,16 @@ class MedApp(App):
         for med in filtered:
             taken = self.is_taken(med, d_iso)
             end_fmt = date.fromisoformat(med["end"]).strftime("%d.%m")
+            meals_str = ", ".join(med.get("meals", []))
 
             if taken:
                 name_text = f"[s]{med['name']}[/s] ✓"
             else:
                 name_text = f"[b]{med['name']}[/b]"
 
-            text = f"{name_text}\n{med['meal']} · до {end_fmt}"
+            text = f"{name_text}\n{meals_str} · {med['meal']} · до {end_fmt}"
             if med.get("note"):
                 text += f" — {med['note']}"
-
-            row_bg = PALE_GREEN if taken else (PALE_MINT if med is self.selected_med else LIGHT)
 
             row = BoxLayout(orientation='horizontal', size_hint_y=None,
                             height=dp(92), spacing=dp(6))
@@ -612,22 +624,21 @@ class MedApp(App):
                         font_size=sp(15), color=DARK)
             lbl.bind(size=lbl.setter('text_size'))
 
-            select_btn = RoundedButton(text="Выбрать", font_size=sp(13),
-                                       size_hint_x=None, width=dp(84),
-                                       bg_color=row_bg, color=DARK)
+            select_btn = colored_button(
+                "Выбрать", bg=PALE_MINT if med is self.selected_med else LIGHT,
+                fg=DARK, size=13,
+                size_hint_x=None, width=dp(88))
             select_btn.bind(on_press=lambda x, m=med: self.select_med(m))
 
-            taken_btn = RoundedButton(
-                text="Снять ✓" if taken else "✓ Выпито",
-                font_size=sp(13), size_hint_x=None, width=dp(84),
-                bg_color=GREEN if taken else PALE_CREAM,
-                color=WHITE if taken else DARK
-            )
+            taken_btn = colored_button(
+                "Снять ✓" if taken else "✓ Выпито",
+                bg=GREEN if taken else PALE_CREAM,
+                fg=WHITE if taken else DARK, size=13,
+                size_hint_x=None, width=dp(88))
             taken_btn.bind(on_press=lambda x, m=med: self.toggle_taken(m))
 
-            del_btn = RoundedButton(text="Удалить", font_size=sp(13),
-                                    size_hint_x=None, width=dp(84),
-                                    bg_color=RED)
+            del_btn = colored_button("Удалить", bg=RED, size=13,
+                                     size_hint_x=None, width=dp(88))
             del_btn.bind(on_press=lambda x, m=med: self.confirm_delete(m))
 
             row.add_widget(lbl)
@@ -639,7 +650,7 @@ class MedApp(App):
     def select_med(self, med):
         self.selected_med = med
         self.refresh_list()
-        self.list_title.text = f"Выбрано: {med['name']}. Жмите «− Убавить»"
+        self.list_title.text = f"Выбрано: {med['name']}. Жмите «− Убавить срок»"
 
     # ---------- Фильтр истории ----------
     def update_filter_values(self):
@@ -722,8 +733,9 @@ class MedApp(App):
                 taken = self.is_taken(m, d_iso)
                 status = "✓ выпито" if taken else "✗ пропущено"
                 status_color = "#2e7d32" if taken else "#c62828"
+                meals_str = ", ".join(m.get("meals", []))
                 line = Label(
-                    text=f"  {m['name']} ({m['meal']}) — [color={status_color}]{status}[/color]",
+                    text=f"  {m['name']} ({meals_str}, {m['meal']}) — [color={status_color}]{status}[/color]",
                     markup=True, halign='left', size_hint_y=None, height=dp(30),
                     font_size=sp(15), color=DARK
                 )
@@ -768,8 +780,9 @@ class MedApp(App):
                              if start <= date.fromisoformat(d) <= past_end)
             total_all += days_total
             taken_all += days_taken
+            meals_str = ", ".join(m.get("meals", []))
             lines.append(
-                f"{m['name']} ({m['meal_time']}, {m['meal']}) — "
+                f"{m['name']} ({meals_str}, {m['meal']}) — "
                 f"с {start.strftime('%d.%m.%Y')} по {end.strftime('%d.%m.%Y')} | "
                 f"принято {days_taken} из {days_total} дней"
             )
@@ -801,7 +814,8 @@ class MedApp(App):
             for m in day_meds:
                 taken = self.is_taken(m, d_iso)
                 status = "✓ выпито" if taken else "✗ пропущено"
-                lines.append(f"    {m['name']} ({m['meal']}) — {status}")
+                meals_str = ", ".join(m.get("meals", []))
+                lines.append(f"    {m['name']} ({meals_str}, {m['meal']}) — {status}")
             lines.append("")
 
         lines.append("=" * 50)
@@ -827,8 +841,8 @@ class MedApp(App):
         path_label.bind(size=path_label.setter('text_size'))
         content.add_widget(path_label)
 
-        ok_btn = RoundedButton(text="OK", font_size=sp(17),
-                               size_hint_y=None, height=dp(50), bg_color=ACCENT)
+        ok_btn = colored_button("OK", bg=ACCENT, size=17, bold=True,
+                                size_hint_y=None, height=dp(50))
         content.add_widget(ok_btn)
 
         popup = Popup(title="Экспорт завершён", title_size=sp(17), content=content,
