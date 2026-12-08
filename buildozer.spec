@@ -20,7 +20,7 @@ version = 1.6
 requirements = python3,kivy==2.3.0
 
 # Заставка при запуске (пока грузится Python) и иконка на рабочем столе
-presplash.filename = %(source.dir)s/icon.png
+presplash.filename = %(source.dir)s/splash.png
 icon.filename = %(source.dir)s/icon.png
 
 # Ориентация
@@ -28,6 +28,12 @@ orientation = portrait
 
 # Полный экран
 fullscreen = 1
+
+# Закрепляем проверенную версию python-for-android:
+# она ставит в приложение Python 3.11, под который Kivy 2.3.0 собирается.
+# Свежий мастер ставит Python 3.14 — под него Kivy 2.3.0 не собирается.
+p4a.branch = v2024.01.21
+p4a.python_version = 3.11
 
 # Разрешения Android (на будущее — экспорт файлов)
 android.permissions = WRITE_EXTERNAL_STORAGE
