@@ -28,34 +28,50 @@ DAYS_FULL_RU = ["Понедельник", "Вторник", "Среда", "Че�
                 "Пятница", "Суббота", "Воскресенье"]
 MED_TIMES = ("Завтрак", "Обед", "Ужин")
 
-# Шрифт: если в папке с программой лежит font.ttf — используем его везде
 _FONT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "font.ttf")
 FONT = _FONT_PATH if os.path.exists(_FONT_PATH) else "Roboto"
 
-ACCENT = (0.36, 0.64, 0.24, 1)
-GREEN = (0.24, 0.52, 0.22, 1)
+ACCENT = (0.33, 0.60, 0.20, 1)
+GREEN = (0.20, 0.46, 0.18, 1)
 LIGHT = (0.85, 0.92, 0.78, 1)
-MID = (0.62, 0.78, 0.48, 1)
+MID = (0.58, 0.75, 0.44, 1)
 DARK = (0.13, 0.20, 0.10, 1)
 WHITE = (1, 1, 1, 1)
-PALE_MINT = (0.76, 0.88, 0.62, 1)
-PALE_GREEN = (0.55, 0.76, 0.38, 1)
-BRICK = (0.62, 0.30, 0.24, 1)
-BG = (0.94, 0.97, 0.90, 1)
+PALE_MINT = (0.74, 0.87, 0.58, 1)
+PALE_GREEN = (0.52, 0.74, 0.34, 1)
+BRICK = (0.58, 0.27, 0.21, 1)
+BG = (0.93, 0.96, 0.89, 1)
 CARD = (1, 1, 1, 1)
+TRANSPARENT = (1, 1, 1, 0)
+
+
+def styled_popup(title, content, size_hint=(0.95, 0.9)):
+    """Светлая зелёная плашка вместо тёмной темы Kivy."""
+    p = Popup(title=title, content=content, size_hint=size_hint,
+              auto_dismiss=False, title_size=sp(19), title_color=DARK,
+              separator_color=ACCENT, background_color=BG)
+    try:
+        p.background = ''
+    except Exception:
+        pass
+    return p
 
 
 class RoundedButton(Button):
+    """Скруглённая кнопка. Штатную подложку делаем прозрачной,
+    иначе белая заливка закрашивает наш зелёный скруглённый фон."""
     bg_color = ListProperty(ACCENT)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.background_normal = ""
-        self.background_down = ""
+        self.background_normal = ''
+        self.background_down = ''
+        self.background_color = TRANSPARENT
+        self.background_disabled_color = TRANSPARENT
         self.font_name = FONT
-        if "font_size" not in kwargs:
+        if 'font_size' not in kwargs:
             self.font_size = sp(16)
-        if "color" not in kwargs:
+        if 'color' not in kwargs:
             self.color = WHITE
         with self.canvas.before:
             self._col = Color(rgba=self.bg_color)
@@ -71,7 +87,6 @@ class RoundedButton(Button):
 
 
 class RoundedBox(BoxLayout):
-    """Панель со скруглёнными углами и светлым фоном."""
     bg_color = ListProperty(CARD)
 
     def __init__(self, **kwargs):
@@ -91,7 +106,8 @@ class RoundedBox(BoxLayout):
 
 def L(text="", size=16, bold=False, color=DARK, halign="center", **kw):
     lbl = Label(text=text, font_size=sp(size), bold=bold, color=color,
-                font_name=FONT, halign=halign, valign="middle", **kw)
+                font_name=FONT, halign=halign, valign="middle",
+                markup=True, **kw)
     lbl.bind(size=lbl.setter('text_size'))
     return lbl
 
@@ -128,7 +144,7 @@ class MedApp(App):
             lay._bg_rect.size = inst.size
         lay.bind(pos=sync_bg, size=sync_bg)
 
-        splash_path = _FONT_PATH.replace("font.ttf", "splash.png")
+        splash_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "splash.png")
         if os.path.exists(splash_path):
             img = KivyImage(source=splash_path, allow_stretch=True, keep_ratio=True)
             img.size_hint = (1, 1)
@@ -160,7 +176,7 @@ class MedApp(App):
         root.bind(pos=self._sync_bg, size=self._sync_bg)
 
         self.greeting_label = L(f"Здравствуйте, {self.user_name}!" if self.user_name else "",
-                               18, True, DARK, size_hint_y=None, height=dp(30))
+                                18, True, DARK, size_hint_y=None, height=dp(30))
         root.add_widget(self.greeting_label)
 
         tabs = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(8))
@@ -239,8 +255,7 @@ class MedApp(App):
         filter_row = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(8))
         filter_row.add_widget(L("Лекарство:", 16, True, DARK,
                                 size_hint_x=None, width=dp(104)))
-        self.hist_filter_spinner = Spinner(text="Все лекарства", values=("Все лекарства",),
-                                           font_size=sp(15), font_name=FONT)
+        self.hist_filter_spinner = self.make_spinner("Все лекарства")
         self.hist_filter_spinner.bind(text=self.on_filter_change)
         filter_row.add_widget(self.hist_filter_spinner)
         self.hist_view.add_widget(filter_row)
@@ -266,6 +281,12 @@ class MedApp(App):
         self.refresh_list()
         self.update_filter_values()
         return root
+
+    def make_spinner(self, text):
+        sp_ = Spinner(text=text, font_size=sp(15), font_name=FONT,
+                      background_normal='', background_down='',
+                      background_color=LIGHT, color=DARK)
+        return sp_
 
     def _sync_bg(self, inst, *a):
         self._bg_rect.pos = inst.pos
@@ -296,8 +317,7 @@ class MedApp(App):
         ok_btn = RoundedButton(text="Сохранить", font_size=sp(19), bold=True,
                                bg_color=GREEN, size_hint_y=None, height=dp(56))
         content.add_widget(ok_btn)
-        popup = Popup(title="Добро пожаловать!", title_size=sp(18), content=content,
-                      size_hint=(0.92, 0.5), auto_dismiss=False)
+        popup = styled_popup("Добро пожаловать!", content, size_hint=(0.92, 0.5))
 
         def on_save(instance):
             name = name_input.text.strip()
@@ -472,8 +492,11 @@ class MedApp(App):
             b.bind(on_press=lambda x, m=mt: toggle(x, m))
         content.add_widget(meals_row)
 
-        spinner = Spinner(text='Во время еды', values=('До еды', 'Во время еды', 'После еды'),
-                          size_hint_y=None, height=dp(50), font_size=sp(16), font_name=FONT)
+        spinner = self.make_spinner('Во время еды')
+        spinner.values = ('До еды', 'Во время еды', 'После еды')
+        spinner.size_hint_y = None
+        spinner.height = dp(50)
+        spinner.font_size = sp(16)
         content.add_widget(spinner)
 
         note_input = TextInput(hint_text="Примечание (напр. за 30 минут до еды)",
@@ -489,8 +512,7 @@ class MedApp(App):
         btns.add_widget(ok_btn)
         content.add_widget(btns)
 
-        popup = Popup(title="Добавить лекарство", title_size=sp(19),
-                      content=content, size_hint=(0.95, 0.9), auto_dismiss=False)
+        popup = styled_popup("Добавить лекарство", content, size_hint=(0.95, 0.9))
 
         def on_ok(instance):
             name = name_input.text.strip()
@@ -559,8 +581,7 @@ class MedApp(App):
         btns.add_widget(yes_btn)
         btns.add_widget(no_btn)
         content.add_widget(btns)
-        popup = Popup(title="Подтверждение", title_size=sp(17), content=content,
-                      size_hint=(0.88, 0.42), auto_dismiss=False)
+        popup = styled_popup("Подтверждение", content, size_hint=(0.88, 0.42))
 
         def on_yes(instance):
             if med in self.meds:
@@ -581,7 +602,7 @@ class MedApp(App):
         no_btn.bind(on_press=on_no)
         popup.open()
 
-    # ---------- Список на день: карточки ----------
+    # ---------- Список на день ----------
     def refresh_list(self):
         self.list_layout.clear_widgets()
         d_iso = self.selected_date.isoformat()
@@ -828,8 +849,7 @@ class MedApp(App):
         ok_btn = RoundedButton(text="OK", font_size=sp(17), bold=True,
                                bg_color=ACCENT, size_hint_y=None, height=dp(50))
         content.add_widget(ok_btn)
-        popup = Popup(title="Экспорт завершён", title_size=sp(17), content=content,
-                      size_hint=(0.92, 0.45), auto_dismiss=False)
+        popup = styled_popup("Экспорт завершён", content, size_hint=(0.92, 0.45))
         ok_btn.bind(on_press=lambda x: popup.dismiss())
         popup.open()
 
