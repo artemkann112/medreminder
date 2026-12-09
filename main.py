@@ -81,11 +81,13 @@ def wrap_label(text, size, color=DARK):
 
 
 def plain_label(text, size, color=WHITE):
-    """Метка БЕЗ разметки — для текстов ошибок, где есть квадратные скобки."""
+    """Метка БЕЗ разметки для текстов ошибок. Высота тянется за текстом."""
     lbl = Label(text=text, font_size=sp(size), color=color,
                 font_name='Roboto', halign='left', valign='top',
                 size_hint_y=None)
-    lbl.bind(size=lbl.setter('text_size'))
+    lbl.bind(width=lambda inst, w: setattr(inst, 'text_size', (w, None)))
+    lbl.bind(texture_size=lambda inst, ts: setattr(inst, 'height',
+                                                   max(dp(20), ts[1])))
     return lbl
 
 
@@ -182,20 +184,29 @@ class MedApp(App):
 
     # ---------- Диагностика ошибок ----------
     def show_runtime_error(self, tb_text):
-        """Показывает ошибку читаемо, не убивая приложение."""
+        """Показывает ошибку целиком, не убивая приложение.
+        Дубль пишется в файл в памяти приложения."""
         try:
             last = tb_text.strip().splitlines()[-1] if tb_text.strip() else "неизвестная ошибка"
-            self.list_title.text = "ОШИБКА: " + last[:60]
+            self.list_title.text = "ОШИБКА: " + last[:80]
+        except Exception:
+            pass
+        try:
+            with open(os.path.join(self.user_data_dir, "error_log.txt"),
+                      "w", encoding="utf-8") as f:
+                f.write(tb_text)
         except Exception:
             pass
         try:
             lay = GridLayout(cols=1, size_hint_y=None)
             lay.bind(minimum_height=lay.setter('height'))
-            lay.add_widget(plain_label(tb_text, 13, WHITE))
-            sv = ScrollView()
+            lay.add_widget(plain_label(tb_text, 12, WHITE))
+            sv = ScrollView(bar_width=dp(6))
             sv.add_widget(lay)
             p = Popup(title="Ошибка в приложении", content=sv,
-                      size_hint=(0.95, 0.85), auto_dismiss=True)
+                      size_hint=(0.97, 0.9), auto_dismiss=True,
+                      title_size=sp(16), title_color=WHITE,
+                      title_font='Roboto')
             p.open()
         except Exception:
             pass
@@ -218,14 +229,20 @@ class MedApp(App):
             img.size_hint = (1, 1)
             lay.add_widget(img)
 
-        card = RoundedBox(size_hint=(0.9, None), height=dp(180),
-                          pos_hint={'center_x': 0.5, 'center_y': 0.60})
+        card = RoundedBox(size_hint=(0.9, None), height=dp(190),
+                          pos_hint={'center_x': 0.5, 'center_y': 0.55})
         card.orientation = 'vertical'
-        card.padding = dp(16)
-        card.spacing = dp(8)
-        card.add_widget(L("[b]MedReminder[/b]", 44, True, DARK))
-        card.add_widget(L("[b]Среди пилюлек[/b]", 21, True, GREEN))
-        card.add_widget(L("[b]Сделал: artemkann112[/b]", 18, True, DARK))
+        card.padding = dp(14)
+        card.spacing = dp(10)
+        t1 = L("[b]MedReminder[/b]", 34, True, DARK,
+               size_hint_y=None, height=dp(50))
+        t2 = L("[b]Среди пилюлек[/b]", 20, True, GREEN,
+               size_hint_y=None, height=dp(30))
+        t3 = L("[b]Сделал: artemkann112[/b]", 17, True, DARK,
+               size_hint_y=None, height=dp(28))
+        card.add_widget(t1)
+        card.add_widget(t2)
+        card.add_widget(t3)
         lay.add_widget(card)
         return lay
 
@@ -441,9 +458,6 @@ class MedApp(App):
             if "meals" not in m:
                 m["meals"] = [m.get("meal_time", "Завтрак")]
             m.setdefault("taken", [])
-            # Старые отметки были на весь день ("2026-12-09").
-            # Переводим их в отметки по каждому приёму ("2026-12-09@Завтрак"),
-            # чтобы история не потерялась.
             new_taken = []
             for t in m["taken"]:
                 if "@" in t:
@@ -501,7 +515,7 @@ class MedApp(App):
                 bg, fg = PALE_MINT, DARK
             else:
                 bg, fg = LIGHT, DARK
-            text = f"{DAYS_RU[d.weekday()]}\n{d.day}." if has_meds else f"{DAYS_RU[d.weekday()]}\n{d.day}"
+            text = f"{DAYS_RU[d.weekday()]}\n{d.day}" if has_meds else f"{DAYS_RU[d.weekday()]}\n{d.day}"
             btn = RoundedButton(text=text, font_size=sp(18), bold=True, bg_color=bg, color=fg)
             btn.bind(on_press=lambda x, dd=d: self.select_date(dd))
             self.week_row.add_widget(btn)
@@ -549,7 +563,6 @@ class MedApp(App):
         content.add_widget(days_lbl)
 
         days_row = BoxLayout(size_hint_y=None, height=dp(68), spacing=dp(8))
-        # Скруглённое поле с цифрой по центру, как пилюлька
         days_box = RoundedBox(padding=[dp(12), dp(6), dp(12), dp(6)])
         days_input = TextInput(text="7", input_filter='int', font_size=sp(22),
                                font_name=FONT, halign='center', multiline=False,
@@ -730,8 +743,6 @@ class MedApp(App):
         filtered = [m for m in self.meds
                     if m.get("start", "0000-00-00") <= d_iso <= m.get("end", "9999-99-99")]
 
-        # Каждая карточка — один приём (завтрак/обед/ужин) одного лекарства.
-        # У каждого приёма своя кнопка "Выпито".
         cards = []
         for med in filtered:
             meals = med.get("meals", [])
@@ -792,7 +803,6 @@ class MedApp(App):
             btns_row.add_widget(del_btn)
             card.add_widget(btns_row)
 
-            # Карточка подрастает под текст примечания
             def fit_card(*a):
                 h = card.padding[1] + card.padding[3]
                 kids = card.children
@@ -1027,12 +1037,9 @@ class CrashApp(App):
 
         lay = GridLayout(cols=1, size_hint_y=None)
         lay.bind(minimum_height=lay.setter('height'))
-        lbl = Label(text=self.tb_text, size_hint_y=None,
-                    halign='left', valign='top', font_size=sp(12),
-                    color=WHITE, font_name='Roboto')
-        lbl.bind(size=lbl.setter('text_size'))
+        lbl = plain_label(self.tb_text, 12, WHITE)
         lay.add_widget(lbl)
-        sv = ScrollView()
+        sv = ScrollView(bar_width=dp(6))
         sv.add_widget(lay)
         root.add_widget(sv)
         return root
