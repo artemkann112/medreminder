@@ -14,7 +14,7 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf
 
 # Версия — увеличивается при каждой новой сборке
-version = 1.6
+version = 1.7
 
 # Библиотеки
 requirements = python3,kivy==2.3.0
@@ -31,17 +31,17 @@ fullscreen = 1
 
 # Закрепляем проверенную версию python-for-android:
 # она ставит в приложение Python 3.11, под который Kivy 2.3.0 собирается.
-# Свежий мастер ставит Python 3.14 — под него Kivy 2.3.0 не собирается.
 p4a.branch = v2024.01.21
 p4a.python_version = 3.11
 
 # Разрешения Android (на будущее — экспорт файлов)
 android.permissions = WRITE_EXTERNAL_STORAGE
 
-# Версия Android: минимум 7.0, сборка под 64- и 32-битные телефоны
+# Версия Android: минимум 7.0, только 64-битная сборка —
+# APK легче, установка быстрее. Практически все телефоны последних лет 64-битные.
 android.api = 31
 android.minapi = 21
-android.archs = arm64-v8a,armeabi-v7a
+android.archs = arm64-v8a
 android.accept_sdk_license = True
 
 #
