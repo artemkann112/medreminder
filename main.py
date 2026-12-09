@@ -57,6 +57,22 @@ def styled_popup(title, content, size_hint=(0.95, 0.9)):
     return p
 
 
+class SpinnerOption(Button):
+    """Светлая строка выпадающего списка.
+    По умолчанию Kivy рисует тёмно-серые строки — переделываем на белые."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.background_normal = ''
+        self.background_down = ''
+        self.background_color = WHITE
+        self.background_disabled_color = WHITE
+        self.color = DARK
+        self.font_name = FONT
+        self.font_size = sp(16)
+        self.height = dp(48)
+
+
 class RoundedButton(Button):
     """Скруглённая кнопка. Штатную подложку делаем прозрачной,
     иначе белая заливка закрашивает наш зелёный скруглённый фон."""
@@ -285,7 +301,8 @@ class MedApp(App):
     def make_spinner(self, text):
         sp_ = Spinner(text=text, font_size=sp(15), font_name=FONT,
                       background_normal='', background_down='',
-                      background_color=LIGHT, color=DARK)
+                      background_color=LIGHT, color=DARK,
+                      option_cls=SpinnerOption)
         return sp_
 
     def _sync_bg(self, inst, *a):
@@ -444,6 +461,7 @@ class MedApp(App):
 
         name_input = TextInput(hint_text="Название лекарства", size_hint_y=None,
                                height=dp(56), font_size=sp(18), font_name=FONT,
+                               halign='center',
                                padding=[dp(12), dp(15), dp(12), 0])
         content.add_widget(name_input)
 
@@ -452,7 +470,8 @@ class MedApp(App):
         content.add_widget(days_lbl)
 
         days_row = BoxLayout(size_hint_y=None, height=dp(54), spacing=dp(8))
-        days_input = TextInput(text="7", input_filter='int', font_size=sp(20), font_name=FONT)
+        days_input = TextInput(text="7", input_filter='int', font_size=sp(20),
+                               font_name=FONT, halign='center')
         days_row.add_widget(days_input)
         b_min = RoundedButton(text="-", font_size=sp(26), bold=True, bg_color=MID,
                               color=DARK, size_hint_x=None, width=dp(64))
@@ -630,25 +649,27 @@ class MedApp(App):
             end_fmt = date.fromisoformat(med["end"]).strftime("%d.%m")
             meals_str = ", ".join(med.get("meals", []))
 
+            # Название — отдельной строкой, жирным, чтобы всегда было видно
             if taken:
                 name_text = f"[s]{med['name']}[/s] — принято"
             else:
                 name_text = f"[b]{med['name']}[/b]"
 
-            text = f"{name_text}  ·  {meals_str} · {med['meal']} · до {end_fmt}"
+            details = f"{meals_str} · {med['meal']} · до {end_fmt}"
             if med.get("note"):
                 note_str = med["note"]
-                if len(note_str) > 24:
-                    note_str = note_str[:24] + "…"
-                text += f" · {note_str}"
+                if len(note_str) > 18:
+                    note_str = note_str[:18] + "…"
+                details += f" · {note_str}"
 
             card = RoundedBox(orientation='vertical', size_hint_y=None,
-                              height=dp(112), padding=dp(10), spacing=dp(6))
+                              height=dp(140), padding=dp(10), spacing=dp(6))
             card.bg_color = (0.90, 0.96, 0.86, 1) if taken else CARD
 
-            info = L(text, 15, False, DARK, halign='left',
-                     size_hint_y=None, height=dp(36))
-            card.add_widget(info)
+            card.add_widget(L(name_text, 17, True, DARK, halign='left',
+                              size_hint_y=None, height=dp(30)))
+            card.add_widget(L(details, 14, False, DARK, halign='left',
+                              size_hint_y=None, height=dp(30)))
 
             btns_row = BoxLayout(orientation='horizontal', size_hint_y=None,
                                  height=dp(48), spacing=dp(6))
@@ -752,7 +773,7 @@ class MedApp(App):
                 status = "выпито" if taken else "пропущено"
                 status_color = "#2e7d32" if taken else "#c62828"
                 meals_str = ", ".join(m.get("meals", []))
-                card.add_widget(L(f"  {m['name']} ({meals_str}, {m['meal']}) — [color={status_color}]{status}[/color]",
+                card.add_widget(L(f"  [b]{m['name']}[/b] ({meals_str}, {m['meal']}) — [color={status_color}]{status}[/color]",
                                   15, False, DARK, halign='left',
                                   size_hint_y=None, height=dp(28)))
             self.hist_layout.add_widget(card)
