@@ -80,6 +80,15 @@ def wrap_label(text, size, color=DARK):
     return lbl
 
 
+def plain_label(text, size, color=WHITE):
+    """Метка БЕЗ разметки — для текстов ошибок, где есть квадратные скобки."""
+    lbl = Label(text=text, font_size=sp(size), color=color,
+                font_name='Roboto', halign='left', valign='top',
+                size_hint_y=None)
+    lbl.bind(size=lbl.setter('text_size'))
+    return lbl
+
+
 class SpinnerOption(Button):
     """Светлая строка выпадающего списка.
     По умолчанию Kivy рисует тёмно-серые строки — переделываем на белые."""
@@ -170,6 +179,26 @@ class MedApp(App):
         splash = self.build_splash()
         Clock.schedule_once(self.show_main, 3.0)
         return splash
+
+    # ---------- Диагностика ошибок ----------
+    def show_runtime_error(self, tb_text):
+        """Показывает ошибку читаемо, не убивая приложение."""
+        try:
+            last = tb_text.strip().splitlines()[-1] if tb_text.strip() else "неизвестная ошибка"
+            self.list_title.text = "ОШИБКА: " + last[:60]
+        except Exception:
+            pass
+        try:
+            lay = GridLayout(cols=1, size_hint_y=None)
+            lay.bind(minimum_height=lay.setter('height'))
+            lay.add_widget(plain_label(tb_text, 13, WHITE))
+            sv = ScrollView()
+            sv.add_widget(lay)
+            p = Popup(title="Ошибка в приложении", content=sv,
+                      size_hint=(0.95, 0.85), auto_dismiss=True)
+            p.open()
+        except Exception:
+            pass
 
     # ---------- Заставка ----------
     def build_splash(self):
@@ -361,14 +390,21 @@ class MedApp(App):
                              size_hint=(0.92, 0.5))
 
         def on_save(instance):
-            name = name_input.text.strip()
-            if not name:
-                name_input.hint_text = "Введите имя!"
-                return
-            self.user_name = name
-            self.save_name(name)
-            self.greeting_label.text = f"Здравствуйте, {name}!"
-            popup.dismiss()
+            def _do_save():
+                name = name_input.text.strip()
+                if not name:
+                    name_input.hint_text = "Введите имя!"
+                    return
+                self.user_name = name
+                self.save_name(name)
+                self.greeting_label.text = f"Здравствуйте, {name}!"
+                popup.dismiss()
+
+            try:
+                _do_save()
+            except Exception:
+                import traceback
+                self.show_runtime_error(traceback.format_exc())
 
         ok_btn.bind(on_press=on_save)
         popup.open()
@@ -493,6 +529,13 @@ class MedApp(App):
 
     # ---------- Плашка добавления ----------
     def open_add_popup(self, *a):
+        try:
+            self._open_add_popup_inner(*a)
+        except Exception:
+            import traceback
+            self.show_runtime_error(traceback.format_exc())
+
+    def _open_add_popup_inner(self, *a):
         content = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(10))
 
         name_input = TextInput(hint_text="Название лекарства", size_hint_y=None,
@@ -668,6 +711,13 @@ class MedApp(App):
 
     # ---------- Список на день ----------
     def refresh_list(self):
+        try:
+            self._refresh_list_inner()
+        except Exception:
+            import traceback
+            self.show_runtime_error(traceback.format_exc())
+
+    def _refresh_list_inner(self):
         self.list_layout.clear_widgets()
         d_iso = self.selected_date.isoformat()
         self.selected_label.text = f"Выбрано: {self.selected_date.strftime('%d.%m.%Y')}, {DAYS_FULL_RU[self.selected_date.weekday()]}"
@@ -744,7 +794,7 @@ class MedApp(App):
 
             # Карточка подрастает под текст примечания
             def fit_card(*a):
-                h = card.padding[0] + card.padding[2]
+                h = card.padding[1] + card.padding[3]
                 kids = card.children
                 h += card.spacing * max(0, len(kids) - 1)
                 for c in kids:
@@ -778,6 +828,13 @@ class MedApp(App):
 
     # ---------- История ----------
     def build_history(self):
+        try:
+            self._build_history_inner()
+        except Exception:
+            import traceback
+            self.show_runtime_error(traceback.format_exc())
+
+    def _build_history_inner(self):
         self.hist_layout.clear_widgets()
         if not self.meds:
             self.hist_counter.text = ""
@@ -944,16 +1001,41 @@ class CrashApp(App):
         super().__init__()
         self.tb_text = tb_text
 
+    def _sync_bg(self, inst, *a):
+        self._rect.pos = inst.pos
+        self._rect.size = inst.size
+
     def build(self):
+        root = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(10))
+        with root.canvas.before:
+            Color(rgba=(0.07, 0.10, 0.06, 1))
+            self._rect = Rectangle()
+        root.bind(pos=self._sync_bg, size=self._sync_bg)
+
+        title = Label(text="ОШИБКА ЗАПУСКА — пришлите этот текст Алисе:",
+                      font_size=sp(16), color=WHITE, font_name='Roboto',
+                      halign='center', size_hint_y=None, height=dp(34))
+        title.bind(size=title.setter('text_size'))
+        root.add_widget(title)
+
+        try:
+            with open(os.path.join(self.user_data_dir, "error_log.txt"),
+                      "w", encoding="utf-8") as f:
+                f.write(self.tb_text)
+        except Exception:
+            pass
+
         lay = GridLayout(cols=1, size_hint_y=None)
         lay.bind(minimum_height=lay.setter('height'))
         lbl = Label(text=self.tb_text, size_hint_y=None,
-                    halign='left', valign='top', font_size=sp(12))
+                    halign='left', valign='top', font_size=sp(12),
+                    color=WHITE, font_name='Roboto')
         lbl.bind(size=lbl.setter('text_size'))
         lay.add_widget(lbl)
         sv = ScrollView()
         sv.add_widget(lay)
-        return sv
+        root.add_widget(sv)
+        return root
 
 
 def report_crash(tb_text):
