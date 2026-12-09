@@ -564,12 +564,14 @@ class MedApp(App):
 
         days_row = BoxLayout(size_hint_y=None, height=dp(68), spacing=dp(8))
         days_box = RoundedBox(padding=[dp(12), dp(6), dp(12), dp(6)])
+        # Исправлено: у TextInput нет свойства bold. Жирный вид цифре даёт
+        # сам шрифт font.ttf (Comfortaa Bold), поэтому bold здесь не нужен.
         days_input = TextInput(text="7", input_filter='int', font_size=sp(22),
                                font_name=FONT, halign='center', multiline=False,
                                write_tab=False,
                                background_normal='', background_active='',
                                background_color=(0, 0, 0, 0),
-                               cursor_color=DARK, bold=True)
+                               cursor_color=DARK)
         days_box.add_widget(days_input)
         days_row.add_widget(days_box)
         b_min = RoundedButton(text="-", font_size=sp(26), bold=True, bg_color=MID,
@@ -1037,8 +1039,7 @@ class CrashApp(App):
 
         lay = GridLayout(cols=1, size_hint_y=None)
         lay.bind(minimum_height=lay.setter('height'))
-        lbl = plain_label(self.tb_text, 12, WHITE)
-        lay.add_widget(lbl)
+        lay.add_widget(plain_label(self.tb_text, 12, WHITE))
         sv = ScrollView(bar_width=dp(6))
         sv.add_widget(lay)
         root.add_widget(sv)
