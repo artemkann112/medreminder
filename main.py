@@ -43,18 +43,41 @@ BRICK = (0.58, 0.27, 0.21, 1)
 BG = (0.93, 0.96, 0.89, 1)
 CARD = (1, 1, 1, 1)
 TRANSPARENT = (1, 1, 1, 0)
+NOTE_COLOR = (0.30, 0.40, 0.24, 1)
 
 
 def styled_popup(title, content, size_hint=(0.95, 0.9)):
-    """Светлая зелёная плашка вместо тёмной темы Kivy."""
+    """Светлая зелёная плашка вместо тёмной темы Kivy.
+    Заголовок — по центру, жирным шрифтом приложения."""
     p = Popup(title=title, content=content, size_hint=size_hint,
-              auto_dismiss=False, title_size=sp(19), title_color=DARK,
+              auto_dismiss=False, title_size=sp(22),
+              title_color=DARK, title_font=FONT, title_align='center',
               separator_color=ACCENT, background_color=BG)
     try:
         p.background = ''
     except Exception:
         pass
     return p
+
+
+def scroll_content(inner):
+    """Оборачивает содержимое плашки в прокрутку: длинное всегда долистывается,
+    и исчезает пустой промежуток над полями."""
+    inner.size_hint_y = None
+    inner.bind(minimum_height=inner.setter('height'))
+    sv = ScrollView(bar_width=0)
+    sv.add_widget(inner)
+    return sv
+
+
+def wrap_label(text, size, color=DARK):
+    """Метка с переносом по ширине: высота подстраивается под текст."""
+    lbl = Label(text=text, font_size=sp(size), color=color, font_name=FONT,
+                halign='left', valign='top', size_hint_y=None, markup=False)
+    lbl.bind(width=lambda inst, w: setattr(inst, 'text_size', (w, None)))
+    lbl.bind(texture_size=lambda inst, ts: setattr(inst, 'height',
+                                                   max(dp(18), ts[1])))
+    return lbl
 
 
 class SpinnerOption(Button):
@@ -324,17 +347,18 @@ class MedApp(App):
             json.dump({"name": name}, f, ensure_ascii=False)
 
     def ask_name(self):
-        content = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(12))
-        content.add_widget(L("[b]Как вас зовут?[/b]\nИмя будет отображаться в приветствии.",
-                             17, True, DARK, size_hint_y=None, height=dp(76)))
+        inner = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(12))
+        inner.add_widget(L("[b]Как вас зовут?[/b]\nИмя будет отображаться в приветствии.",
+                           17, True, DARK, size_hint_y=None, height=dp(76)))
         name_input = TextInput(hint_text="Ваше имя", size_hint_y=None, height=dp(56),
                                font_size=sp(17), font_name=FONT,
                                padding=[dp(12), dp(15), dp(12), 0])
-        content.add_widget(name_input)
+        inner.add_widget(name_input)
         ok_btn = RoundedButton(text="Сохранить", font_size=sp(19), bold=True,
                                bg_color=GREEN, size_hint_y=None, height=dp(56))
-        content.add_widget(ok_btn)
-        popup = styled_popup("Добро пожаловать!", content, size_hint=(0.92, 0.5))
+        inner.add_widget(ok_btn)
+        popup = styled_popup("Добро пожаловать!", scroll_content(inner),
+                             size_hint=(0.92, 0.5))
 
         def on_save(instance):
             name = name_input.text.strip()
@@ -381,22 +405,34 @@ class MedApp(App):
             if "meals" not in m:
                 m["meals"] = [m.get("meal_time", "Завтрак")]
             m.setdefault("taken", [])
+            # Старые отметки были на весь день ("2026-12-09").
+            # Переводим их в отметки по каждому приёму ("2026-12-09@Завтрак"),
+            # чтобы история не потерялась.
+            new_taken = []
+            for t in m["taken"]:
+                if "@" in t:
+                    new_taken.append(t)
+                else:
+                    for meal in m["meals"]:
+                        new_taken.append(f"{t}@{meal}")
+            m["taken"] = new_taken
         return meds
 
     def save_data(self):
         with open(self.data_file, 'w', encoding='utf-8') as f:
             json.dump(self.meds, f, ensure_ascii=False)
 
-    def is_taken(self, med, d_iso):
-        return d_iso in med.get("taken", [])
+    def is_taken(self, med, d_iso, meal):
+        return f"{d_iso}@{meal}" in med.get("taken", [])
 
-    def toggle_taken(self, med):
+    def toggle_taken(self, med, meal):
         d_iso = self.selected_date.isoformat()
+        key = f"{d_iso}@{meal}"
         taken = med.setdefault("taken", [])
-        if d_iso in taken:
-            taken.remove(d_iso)
+        if key in taken:
+            taken.remove(key)
         else:
-            taken.append(d_iso)
+            taken.append(key)
         self.save_data()
         self.refresh_list()
 
@@ -466,13 +502,20 @@ class MedApp(App):
         content.add_widget(name_input)
 
         days_lbl = L("[b]Сколько дней пить:[/b]", 16, True, DARK,
-                     size_hint_y=None, height=dp(24), halign='left')
+                     size_hint_y=None, height=dp(24))
         content.add_widget(days_lbl)
 
-        days_row = BoxLayout(size_hint_y=None, height=dp(54), spacing=dp(8))
-        days_input = TextInput(text="7", input_filter='int', font_size=sp(20),
-                               font_name=FONT, halign='center')
-        days_row.add_widget(days_input)
+        days_row = BoxLayout(size_hint_y=None, height=dp(68), spacing=dp(8))
+        # Скруглённое поле с цифрой по центру, как пилюлька
+        days_box = RoundedBox(padding=[dp(12), dp(6), dp(12), dp(6)])
+        days_input = TextInput(text="7", input_filter='int', font_size=sp(22),
+                               font_name=FONT, halign='center', multiline=False,
+                               write_tab=False,
+                               background_normal='', background_active='',
+                               background_color=(0, 0, 0, 0),
+                               cursor_color=DARK, bold=True)
+        days_box.add_widget(days_input)
+        days_row.add_widget(days_box)
         b_min = RoundedButton(text="-", font_size=sp(26), bold=True, bg_color=MID,
                               color=DARK, size_hint_x=None, width=dp(64))
         b_plus = RoundedButton(text="+", font_size=sp(26), bold=True, bg_color=ACCENT,
@@ -492,7 +535,7 @@ class MedApp(App):
         content.add_widget(days_row)
 
         meals_lbl = L("[b]Когда пить (можно несколько):[/b]", 16, True, DARK,
-                      size_hint_y=None, height=dp(24), halign='left')
+                      size_hint_y=None, height=dp(24))
         content.add_widget(meals_lbl)
 
         meals_row = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(8))
@@ -519,8 +562,9 @@ class MedApp(App):
         content.add_widget(spinner)
 
         note_input = TextInput(hint_text="Примечание (напр. за 30 минут до еды)",
-                               size_hint_y=None, height=dp(56), font_size=sp(16),
-                               font_name=FONT, padding=[dp(12), dp(15), dp(12), 0])
+                               size_hint_y=None, height=dp(80), font_size=sp(16),
+                               font_name=FONT, multiline=True,
+                               padding=[dp(12), dp(15), dp(12), 0])
         content.add_widget(note_input)
 
         btns = BoxLayout(size_hint_y=None, height=dp(56), spacing=dp(10))
@@ -531,7 +575,8 @@ class MedApp(App):
         btns.add_widget(ok_btn)
         content.add_widget(btns)
 
-        popup = styled_popup("Добавить лекарство", content, size_hint=(0.95, 0.9))
+        popup = styled_popup("Добавить лекарство", scroll_content(content),
+                             size_hint=(0.95, 0.85))
 
         def on_ok(instance):
             name = name_input.text.strip()
@@ -634,42 +679,44 @@ class MedApp(App):
 
         filtered = [m for m in self.meds
                     if m.get("start", "0000-00-00") <= d_iso <= m.get("end", "9999-99-99")]
-        if self.meal_filter != "Все":
-            filtered = [m for m in filtered if self.meal_filter in m.get("meals", [])]
-        filtered.sort(key=lambda m: m["name"].lower())
 
-        if not filtered:
+        # Каждая карточка — один приём (завтрак/обед/ужин) одного лекарства.
+        # У каждого приёма своя кнопка "Выпито".
+        cards = []
+        for med in filtered:
+            meals = med.get("meals", [])
+            if self.meal_filter != "Все":
+                meals = [mt for mt in meals if mt == self.meal_filter]
+            for meal in meals:
+                cards.append((med, meal))
+        cards.sort(key=lambda p: (p[0]["name"].lower(), MED_TIMES.index(p[1]) if p[1] in MED_TIMES else 99))
+
+        if not cards:
             self.list_layout.add_widget(L("На этот день ничего не назначено",
                                           15, False, (0.42, 0.50, 0.36, 1),
                                           size_hint_y=None, height=dp(56)))
             return
 
-        for med in filtered:
-            taken = self.is_taken(med, d_iso)
+        for med, meal in cards:
+            taken = self.is_taken(med, d_iso, meal)
             end_fmt = date.fromisoformat(med["end"]).strftime("%d.%m")
-            meals_str = ", ".join(med.get("meals", []))
 
-            # Название — отдельной строкой, жирным, чтобы всегда было видно
             if taken:
                 name_text = f"[s]{med['name']}[/s] — принято"
             else:
                 name_text = f"[b]{med['name']}[/b]"
 
-            details = f"{meals_str} · {med['meal']} · до {end_fmt}"
-            if med.get("note"):
-                note_str = med["note"]
-                if len(note_str) > 18:
-                    note_str = note_str[:18] + "…"
-                details += f" · {note_str}"
+            details = f"{meal} · {med['meal']} · до {end_fmt}"
 
             card = RoundedBox(orientation='vertical', size_hint_y=None,
-                              height=dp(140), padding=dp(10), spacing=dp(6))
+                              height=dp(150), padding=dp(10), spacing=dp(4))
             card.bg_color = (0.90, 0.96, 0.86, 1) if taken else CARD
 
             card.add_widget(L(name_text, 17, True, DARK, halign='left',
                               size_hint_y=None, height=dp(30)))
-            card.add_widget(L(details, 14, False, DARK, halign='left',
-                              size_hint_y=None, height=dp(30)))
+            card.add_widget(wrap_label(details, 14, DARK))
+            if med.get("note"):
+                card.add_widget(wrap_label(med["note"], 14, NOTE_COLOR))
 
             btns_row = BoxLayout(orientation='horizontal', size_hint_y=None,
                                  height=dp(48), spacing=dp(6))
@@ -685,7 +732,7 @@ class MedApp(App):
                 font_size=sp(14), bold=True,
                 bg_color=GREEN if taken else PALE_GREEN,
                 color=WHITE if taken else DARK)
-            taken_btn.bind(on_press=lambda x, m=med: self.toggle_taken(m))
+            taken_btn.bind(on_press=lambda x, m=med, mm=meal: self.toggle_taken(m, mm))
 
             del_btn = RoundedButton(text="Удалить", font_size=sp(14), bold=True, bg_color=BRICK)
             del_btn.bind(on_press=lambda x, m=med: self.confirm_delete(m))
@@ -694,6 +741,20 @@ class MedApp(App):
             btns_row.add_widget(taken_btn)
             btns_row.add_widget(del_btn)
             card.add_widget(btns_row)
+
+            # Карточка подрастает под текст примечания
+            def fit_card(*a):
+                h = card.padding[0] + card.padding[2]
+                kids = card.children
+                h += card.spacing * max(0, len(kids) - 1)
+                for c in kids:
+                    h += c.height
+                card.height = max(dp(130), h)
+
+            for c in card.children:
+                c.bind(height=fit_card, width=fit_card)
+            fit_card()
+
             self.list_layout.add_widget(card)
 
     def select_med(self, med):
@@ -731,8 +792,8 @@ class MedApp(App):
         else:
             source_meds = [m for m in self.meds if m["name"] == self.history_filter]
 
-        total_days = 0
-        taken_days = 0
+        total_slots = 0
+        taken_slots = 0
         all_dates = set()
         for m in source_meds:
             start = date.fromisoformat(m["start"])
@@ -740,13 +801,14 @@ class MedApp(App):
             d = start
             while d <= end:
                 all_dates.add(d)
-                total_days += 1
-                if self.is_taken(m, d.isoformat()):
-                    taken_days += 1
+                for meal in m.get("meals", []):
+                    total_slots += 1
+                    if self.is_taken(m, d.isoformat(), meal):
+                        taken_slots += 1
                 d += timedelta(days=1)
 
-        if total_days > 0:
-            self.hist_counter.text = f"Принято {taken_days} из {total_days} дней"
+        if total_slots > 0:
+            self.hist_counter.text = f"Принято {taken_slots} из {total_slots} приёмов"
         else:
             self.hist_counter.text = ""
 
@@ -769,13 +831,13 @@ class MedApp(App):
                               16, True, DARK, halign='left',
                               size_hint_y=None, height=dp(30)))
             for m in day_meds:
-                taken = self.is_taken(m, d_iso)
-                status = "выпито" if taken else "пропущено"
-                status_color = "#2e7d32" if taken else "#c62828"
-                meals_str = ", ".join(m.get("meals", []))
-                card.add_widget(L(f"  [b]{m['name']}[/b] ({meals_str}, {m['meal']}) — [color={status_color}]{status}[/color]",
-                                  15, False, DARK, halign='left',
-                                  size_hint_y=None, height=dp(28)))
+                for meal in m.get("meals", []):
+                    taken = self.is_taken(m, d_iso, meal)
+                    status = "выпито" if taken else "пропущено"
+                    status_color = "#2e7d32" if taken else "#c62828"
+                    card.add_widget(L(f"  [b]{m['name']}[/b] ({meal}, {m['meal']}) — [color={status_color}]{status}[/color]",
+                                      15, False, DARK, halign='left',
+                                      size_hint_y=None, height=dp(28)))
             self.hist_layout.add_widget(card)
 
     # ---------- Экспорт ----------
@@ -810,18 +872,20 @@ class MedApp(App):
             end = date.fromisoformat(m["end"])
             past_end = min(end, today)
             days_total = max(0, (past_end - start).days + 1)
-            days_taken = sum(1 for d in m.get("taken", [])
-                             if start <= date.fromisoformat(d) <= past_end)
-            total_all += days_total
-            taken_all += days_taken
             meals_str = ", ".join(m.get("meals", []))
-            lines.append(f"{m['name']} ({meals_str}, {m['meal']}) — "
-                         f"с {start.strftime('%d.%m.%Y')} по {end.strftime('%d.%m.%Y')} | "
-                         f"принято {days_taken} из {days_total} дней")
+            for meal in m.get("meals", []):
+                days_taken = sum(1 for t in m.get("taken", [])
+                                 if t.endswith(f"@{meal}")
+                                 and start <= date.fromisoformat(t.split("@")[0]) <= past_end)
+                total_all += days_total
+                taken_all += days_taken
+                lines.append(f"{m['name']} — {meal} ({m['meal']}) "
+                             f"с {start.strftime('%d.%m.%Y')} по {end.strftime('%d.%m.%Y')} | "
+                             f"принято {days_taken} из {days_total} дней")
             if m.get("note"):
                 lines.append(f"    Примечание: {m['note']}")
         lines.append("")
-        lines.append(f"ИТОГО: принято {taken_all} из {total_all} дней")
+        lines.append(f"ИТОГО: принято {taken_all} из {total_all} приёмов")
         lines.append("")
 
         lines.append("--- ДЕТАЛИЗАЦИЯ ПО ДНЯМ ---")
@@ -842,10 +906,10 @@ class MedApp(App):
                 continue
             lines.append(f"{d.strftime('%d.%m.%Y')} ({DAYS_FULL_RU[d.weekday()]}):")
             for m in day_meds:
-                taken = self.is_taken(m, d_iso)
-                status = "выпито" if taken else "пропущено"
-                meals_str = ", ".join(m.get("meals", []))
-                lines.append(f"    {m['name']} ({meals_str}, {m['meal']}) — {status}")
+                for meal in m.get("meals", []):
+                    taken = self.is_taken(m, d_iso, meal)
+                    status = "выпито" if taken else "пропущено"
+                    lines.append(f"    {m['name']} — {meal} ({m['meal']}) — {status}")
             lines.append("")
 
         lines.append("=" * 50)
