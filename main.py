@@ -13,6 +13,7 @@ from kivy.uix.gridlayout import GridLayout
 from kivy.uix.popup import Popup
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.image import Image as KivyImage
+from kivy.uix.filechooser import FileChooserIconView
 from kivy.graphics import Color, Rectangle, RoundedRectangle, Ellipse, Line
 from datetime import date, timedelta, datetime
 import json
@@ -83,8 +84,6 @@ THEMES = {
     },
 }
 
-# Текущая тема. Меняется через App.toggle_theme, который
-# перезаписывает и глобальную переменную, и файл настроек.
 theme_mode = "light"
 
 
@@ -106,7 +105,6 @@ def styled_popup(title, content, size_hint=(0.95, 0.9)):
 
 
 def styled_input(hint="", height=None, font_size=sp(17), multiline=False, text=""):
-    """Поле ввода в цветах темы: подложка, текст, подсказка, курсор."""
     ti = TextInput(hint_text=hint, size_hint_y=None, height=height,
                    font_size=font_size, font_name=FONT, multiline=multiline,
                    text=text, background_normal='', background_active='',
@@ -127,6 +125,8 @@ def scroll_content(inner):
 
 
 def wrap_label(text, size, color=None, markup=False):
+    """Многострочная надпись с переносом по словам: высота
+    подстраивается под фактический размер текста."""
     if color is None:
         color = C("DARK")
     lbl = Label(text=text, font_size=sp(size), color=color, font_name=FONT,
@@ -148,12 +148,23 @@ def plain_label(text, size, color=(1, 1, 1, 1)):
 
 
 def center_line_input(inst, *a):
-    """Держит одиночную строку TextInput по вертикальному центру поля."""
+    """Держит одиночную строку TextInput по вертикальному центру поля.
+    Поле занимает всю высоту контейнера, а отступы считаются
+    от его фактической высоты и высоты строки текста."""
     try:
         lh = inst.line_height or dp(20)
         pad = max(0, (inst.height - lh) / 2.0)
-        # Отступ делится поровну сверху и снизу — цифра в самом центре.
         inst.padding = [0, pad, 0, pad]
+    except Exception:
+        pass
+
+
+def request_android_permissions():
+    """Просим доступ к памяти, чтобы сохранять и читать резервные копии."""
+    try:
+        from android.permissions import request_permissions, Permission
+        request_permissions([Permission.WRITE_EXTERNAL_STORAGE,
+                             Permission.READ_EXTERNAL_STORAGE])
     except Exception:
         pass
 
@@ -201,10 +212,6 @@ class SpinnerOption(Button):
 
 
 class ThemeToggle(Button):
-    """Кнопка переключения темы: рисует луну в светлой теме
-    и солнышко в тёмной. Иконки рисуются графикой Kivy, поэтому
-    не зависят от шрифта."""
-
     def __init__(self, on_toggle=None, **kw):
         super().__init__(**kw)
         self.background_normal = ''
@@ -222,7 +229,6 @@ class ThemeToggle(Button):
         cx, cy = self.center_x, self.center_y
         with self.canvas:
             if theme_mode == "light":
-                # Луна: круг + вырез кругом цвета фона
                 r = min(self.width, self.height) * 0.30
                 Color(0.34, 0.40, 0.50, 1)
                 Ellipse(pos=(cx - r, cy - r), size=(2 * r, 2 * r))
@@ -232,11 +238,9 @@ class ThemeToggle(Button):
                 Color(*C("BG"))
                 Ellipse(pos=(ox - cut, oy - cut), size=(2 * cut, 2 * cut))
             else:
-                # Солнышко: круг и восемь лучей
                 r = min(self.width, self.height) * 0.24
                 Color(1.0, 0.78, 0.25, 1)
                 Ellipse(pos=(cx - r, cy - r), size=(2 * r, 2 * r))
-                Color(1.0, 0.78, 0.25, 1)
                 for i in range(8):
                     ang = i * math.pi / 4.0
                     x1 = cx + (r + dp(2)) * math.cos(ang)
@@ -311,11 +315,14 @@ class MedApp(App):
         global theme_mode
         os.makedirs(self.user_data_dir, exist_ok=True)
         self.data_file = os.path.join(self.user_data_dir, "meds_data.json")
+        self.safety_file = os.path.join(self.user_data_dir, "meds_data_backup_before_restore.json")
         self.name_file = os.path.join(self.user_data_dir, "user_name.json")
         self.theme_file = os.path.join(self.user_data_dir, "theme.json")
 
         self.theme_mode = self.load_theme()
         theme_mode = self.theme_mode
+
+        request_android_permissions()
 
         self.meds = self.load_data()
         self.user_name = self.load_name()
@@ -377,7 +384,6 @@ class MedApp(App):
             lay.add_widget(plain_label(tb_text, 12, (1, 1, 1, 1)))
             sv = ScrollView(bar_width=dp(6))
             sv.add_widget(lay)
-            # Экран ошибки всегда тёмный — независимо от темы
             p = Popup(title="Ошибка в приложении", content=sv,
                       size_hint=(0.97, 0.9), auto_dismiss=True,
                       title_size=sp(16), title_color=(1, 1, 1, 1),
@@ -440,7 +446,6 @@ class MedApp(App):
             self._bg_rect = Rectangle()
         root.bind(pos=self._sync_bg, size=self._sync_bg)
 
-        # Строка приветствия: стрелка назад, приветствие, переключатель темы
         greet_row = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(8))
         back_btn = RoundedButton(text="←", font_size=sp(26), bold=True,
                                  bg_color=C("LIGHT"), color=C("DARK"),
@@ -455,13 +460,16 @@ class MedApp(App):
         greet_row.add_widget(toggle_btn)
         root.add_widget(greet_row)
 
-        tabs = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(8))
-        self.tab_cal_btn = RoundedButton(text="Календарь", font_size=sp(18), bold=True, bg_color=C("ACCENT"))
-        self.tab_hist_btn = RoundedButton(text="История", font_size=sp(18), bold=True, bg_color=C("LIGHT"), color=C("DARK"))
+        tabs = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(6))
+        self.tab_cal_btn = RoundedButton(text="Календарь", font_size=sp(16), bold=True, bg_color=C("ACCENT"))
+        self.tab_hist_btn = RoundedButton(text="История", font_size=sp(16), bold=True, bg_color=C("LIGHT"), color=C("DARK"))
+        self.tab_set_btn = RoundedButton(text="Настройки", font_size=sp(16), bold=True, bg_color=C("LIGHT"), color=C("DARK"))
         self.tab_cal_btn.bind(on_press=lambda x: safe_call(self.switch_tab, "calendar"))
         self.tab_hist_btn.bind(on_press=lambda x: safe_call(self.switch_tab, "history"))
+        self.tab_set_btn.bind(on_press=lambda x: safe_call(self.switch_tab, "settings"))
         tabs.add_widget(self.tab_cal_btn)
         tabs.add_widget(self.tab_hist_btn)
+        tabs.add_widget(self.tab_set_btn)
         root.add_widget(tabs)
 
         self.content = BoxLayout(orientation='vertical')
@@ -490,7 +498,6 @@ class MedApp(App):
         week_header.add_widget(today_btn)
         self.cal_view.add_widget(week_header)
 
-        # Ряд дней недели: выше и крупнее шрифт, чтобы даты читались легко
         self.week_row = BoxLayout(size_hint_y=None, height=dp(92), spacing=dp(5))
         self.cal_view.add_widget(self.week_row)
 
@@ -549,6 +556,47 @@ class MedApp(App):
         self.hist_scroll.add_widget(self.hist_layout)
         self.hist_view.add_widget(self.hist_scroll)
 
+        # ===== НАСТРОЙКИ =====
+        self.set_view = BoxLayout(orientation='vertical', spacing=dp(10))
+
+        inner = GridLayout(cols=1, spacing=dp(12), size_hint_y=None,
+                           padding=[0, dp(4), 0, dp(4)])
+        inner.bind(minimum_height=inner.setter('height'))
+
+        inner.add_widget(L("[b]Ваше имя[/b]", 17, True,
+                           size_hint_y=None, height=dp(28)))
+        self.name_input = styled_input("Имя для приветствия", height=dp(56),
+                                       font_size=sp(17), text=self.user_name)
+        inner.add_widget(self.name_input)
+        save_name_btn = RoundedButton(text="Сохранить имя", font_size=sp(16), bold=True,
+                                      bg_color=C("ACCENT"), size_hint_y=None, height=dp(52))
+        save_name_btn.bind(on_press=lambda x: safe_call(self.save_name_from_settings))
+        inner.add_widget(save_name_btn)
+
+        inner.add_widget(L("[b]Резервная копия[/b]", 17, True,
+                           size_hint_y=None, height=dp(28)))
+        backup_btn = RoundedButton(text="Сделать резервную копию", font_size=sp(16), bold=True,
+                                   bg_color=C("GREEN"), size_hint_y=None, height=dp(52))
+        backup_btn.bind(on_press=lambda x: safe_call(self.make_backup))
+        inner.add_widget(backup_btn)
+        restore_btn = RoundedButton(text="Восстановить из копии", font_size=sp(16), bold=True,
+                                    bg_color=C("MID"), color=C("DARK"),
+                                    size_hint_y=None, height=dp(52))
+        restore_btn.bind(on_press=lambda x: safe_call(self.open_restore_popup))
+        inner.add_widget(restore_btn)
+
+        self.set_info = L("", 15, False, C("MUTED"))
+        inner.add_widget(self.set_info)
+
+        help_text = wrap_label(
+            "Данные сохраняются автоматически после каждого нажатия. "
+            "Резервная копия нужна для переустановки приложения или "
+            "переезда на новый телефон: сохраните её в «Загрузки», "
+            "а после установки восстановите кнопкой выше.", 14, C("MUTED"))
+        inner.add_widget(help_text)
+
+        self.set_view.add_widget(scroll_content(inner))
+
         self.current_tab = "calendar"
         self.content.add_widget(self.cal_view)
 
@@ -582,6 +630,16 @@ class MedApp(App):
         with open(self.name_file, 'w', encoding='utf-8') as f:
             json.dump({"name": name}, f, ensure_ascii=False)
 
+    def save_name_from_settings(self):
+        name = self.name_input.text.strip()
+        if not name:
+            self.set_info.text = "Введите имя, затем сохраните"
+            return
+        self.user_name = name
+        self.save_name(name)
+        self.greeting_label.text = f"Здравствуйте, {name}!"
+        self.set_info.text = "Имя сохранено"
+
     def ask_name(self):
         inner = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(12))
         inner.add_widget(L("[b]Как вас зовут?[/b]\nИмя будет отображаться в приветствии.",
@@ -613,18 +671,18 @@ class MedApp(App):
     def switch_tab(self, tab):
         self.current_tab = tab
         self.content.clear_widgets()
-        if tab == "calendar":
-            self.content.add_widget(self.cal_view)
-            self.tab_cal_btn.bg_color = C("ACCENT")
-            self.tab_cal_btn.color = C("WHITE")
-            self.tab_hist_btn.bg_color = C("LIGHT")
-            self.tab_hist_btn.color = C("DARK")
-        else:
-            self.content.add_widget(self.hist_view)
-            self.tab_cal_btn.bg_color = C("LIGHT")
-            self.tab_cal_btn.color = C("DARK")
-            self.tab_hist_btn.bg_color = C("ACCENT")
-            self.tab_hist_btn.color = C("WHITE")
+        tabs_cfg = {
+            "calendar": (self.cal_view, self.tab_cal_btn),
+            "history": (self.hist_view, self.tab_hist_btn),
+            "settings": (self.set_view, self.tab_set_btn),
+        }
+        view, active_btn = tabs_cfg[tab]
+        self.content.add_widget(view)
+        for b in (self.tab_cal_btn, self.tab_hist_btn, self.tab_set_btn):
+            on = (b is active_btn)
+            b.bg_color = C("ACCENT") if on else C("LIGHT")
+            b.color = C("WHITE") if on else C("DARK")
+        if tab == "history":
             self.update_filter_values()
             self.build_history()
 
@@ -637,19 +695,25 @@ class MedApp(App):
                     meds = json.load(f)
             except Exception:
                 meds = []
+        return self.normalize_meds(meds)
+
+    def normalize_meds(self, meds):
+        """Приводит список лекарств к единому виду и возвращает
+        None, если структура не похожа на список лекарств."""
+        if not isinstance(meds, list):
+            return None
+        result = []
         for m in meds:
-            if "meals" not in m:
-                m["meals"] = [m.get("meal_time", "Завтрак")]
+            if not isinstance(m, dict):
+                return None
+            if "name" not in m or "start" not in m or "end" not in m:
+                return None
+            m.setdefault("meals", [m.get("meal_time", "Завтрак")])
             m.setdefault("taken", [])
-            new_taken = []
-            for t in m["taken"]:
-                if "@" in t:
-                    new_taken.append(t)
-                else:
-                    for meal in m["meals"]:
-                        new_taken.append(f"{t}@{meal}")
-            m["taken"] = new_taken
-        return meds
+            m.setdefault("meal", "Во время еды")
+            m.setdefault("note", "")
+            result.append(m)
+        return result
 
     def save_data(self):
         with open(self.data_file, 'w', encoding='utf-8') as f:
@@ -722,6 +786,175 @@ class MedApp(App):
             b.color = C("WHITE") if on else C("DARK")
         self.refresh_list()
 
+    # ---------- Папка для резервных копий ----------
+    def get_backup_dir(self):
+        """Папка «Загрузки» на Android — она переживает удаление
+        приложения. Если системный путь недоступен (например, на ПК),
+        используем служебную папку приложения."""
+        try:
+            from jnius import autoclass
+            Environment = autoclass("android.os.Environment")
+            d = Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS)
+            path = d.getAbsolutePath()
+            if path and os.path.isdir(path):
+                return path
+        except Exception:
+            pass
+        return self.user_data_dir
+
+    # ---------- Резервная копия ----------
+    def make_backup(self):
+        data = {
+            "app": "MedReminder",
+            "version": 1,
+            "created": datetime.now().isoformat(timespec='seconds'),
+            "user_name": self.user_name,
+            "meds": self.meds,
+        }
+        filename = f"medreminder_backup_{datetime.now().strftime('%Y-%m-%d')}.json"
+        filepath = os.path.join(self.get_backup_dir(), filename)
+        try:
+            with open(filepath, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=1)
+            self.set_info.text = f"Копия сохранена: {filename}"
+            self.show_backup_done_popup(filepath)
+        except Exception as e:
+            self.set_info.text = f"Не удалось сохранить копию: {e}"
+
+    def show_backup_done_popup(self, filepath):
+        content = BoxLayout(orientation='vertical', padding=dp(12), spacing=dp(12))
+        content.add_widget(L("[b]Копия сохранена[/b]", 17, True,
+                             size_hint_y=None, height=dp(32)))
+        content.add_widget(L(filepath, 13, False, halign='left',
+                             size_hint_y=None, height=dp(80)))
+        content.add_widget(wrap_label("Файл лежит в «Загрузках» телефона. "
+                                      "Он сохранится даже после удаления "
+                                      "приложения — храните его в облаке "
+                                      "или на другом телефоне.", 14, C("MUTED")))
+        ok_btn = RoundedButton(text="Понятно", font_size=sp(17), bold=True,
+                               bg_color=C("ACCENT"), size_hint_y=None, height=dp(50))
+        content.add_widget(ok_btn)
+        popup = styled_popup("Резервная копия", content, size_hint=(0.92, 0.5))
+        ok_btn.bind(on_press=lambda x: popup.dismiss())
+        popup.open()
+
+    # ---------- Восстановление из копии ----------
+    def open_restore_popup(self):
+        content = BoxLayout(orientation='vertical', padding=dp(8), spacing=dp(8))
+        chooser = FileChooserIconView(path=self.get_backup_dir(),
+                                      filters=['*.json'])
+        content.add_widget(chooser, index=1)
+        pick_btn = RoundedButton(text="Выбрать этот файл", font_size=sp(16), bold=True,
+                                 bg_color=C("ACCENT"), size_hint_y=None, height=dp(52),
+                                 disabled=True)
+        content.add_widget(pick_btn)
+        cancel_btn = RoundedButton(text="Отмена", font_size=sp(16), bold=True,
+                                   bg_color=C("LIGHT"), color=C("DARK"),
+                                   size_hint_y=None, height=dp(48))
+        content.add_widget(cancel_btn)
+        popup = styled_popup("Выберите файл копии", content, size_hint=(0.97, 0.92))
+
+        def on_selection_change(fc, *a):
+            pick_btn.disabled = not bool(fc.selection)
+
+        def on_pick(instance):
+            if not chooser.selection:
+                return
+            popup.dismiss()
+            safe_call(self.confirm_restore, chooser.selection[0])
+
+        def on_cancel(instance):
+            popup.dismiss()
+
+        chooser.bind(selection=on_selection_change)
+        pick_btn.bind(on_press=on_pick)
+        cancel_btn.bind(on_press=on_cancel)
+        popup.open()
+
+    def confirm_restore(self, filepath):
+        try:
+            with open(filepath, 'r', encoding='utf-8') as f:
+                raw = json.load(f)
+        except Exception:
+            self.set_info.text = "Файл не подходит: не удалось прочитать"
+            return
+
+        # Принимаем и новый формат (dict с ключом meds), и старый (список)
+        if isinstance(raw, dict) and "meds" in raw:
+            meds = raw.get("meds")
+            created = raw.get("created", "")
+            user_name = raw.get("user_name", "")
+        else:
+            meds = raw
+            created = ""
+            user_name = ""
+
+        meds = self.normalize_meds(meds)
+        if meds is None:
+            self.set_info.text = "Файл не подходит: это не копия MedReminder"
+            return
+        if len(meds) == 0:
+            self.set_info.text = "В файле нет лекарств — восстанавливать нечего"
+            return
+
+        created_str = ""
+        if created:
+            try:
+                created_str = datetime.fromisoformat(created).strftime('%d.%m.%Y %H:%M')
+            except Exception:
+                created_str = ""
+        info = f"Лекарств в копии: {len(meds)}"
+        if created_str:
+            info += f"\nКопия создана: {created_str}"
+
+        content = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(12))
+        content.add_widget(L(f"Заменить все данные на данные из копии?\n\n[b]{info}[/b]\n"
+                             "Вернуть будет нельзя — но перед заменой "
+                             "приложение сохранит текущие данные в страховочную копию.",
+                             16, True))
+        btns = BoxLayout(size_hint_y=None, height=dp(56), spacing=dp(10))
+        yes_btn = RoundedButton(text="Да, заменить", font_size=sp(16), bold=True,
+                                bg_color=C("BRICK"))
+        no_btn = RoundedButton(text="Отмена", font_size=sp(16), bold=True,
+                               bg_color=C("LIGHT"), color=C("DARK"))
+        btns.add_widget(yes_btn)
+        btns.add_widget(no_btn)
+        content.add_widget(btns)
+        popup = styled_popup("Восстановление", content, size_hint=(0.92, 0.55))
+
+        def on_yes(instance):
+            def _do_yes():
+                # Страховочная копия текущих данных
+                try:
+                    with open(self.safety_file, 'w', encoding='utf-8') as f:
+                        json.dump({"app": "MedReminder", "version": 1,
+                                   "created": datetime.now().isoformat(timespec='seconds'),
+                                   "user_name": self.user_name,
+                                   "meds": self.meds}, f, ensure_ascii=False)
+                except Exception:
+                    pass
+                self.meds = meds
+                if user_name:
+                    self.user_name = user_name
+                    self.save_name(user_name)
+                    self.greeting_label.text = f"Здравствуйте, {user_name}!"
+                self.save_data()
+                popup.dismiss()
+                self.build_week()
+                self.refresh_list()
+                self.update_filter_values()
+                self.set_info.text = ("Данные восстановлены из копии. "
+                                      "Прежние данные сохранены в страховочном файле.")
+            safe_call(_do_yes)
+
+        def on_no(instance):
+            popup.dismiss()
+
+        yes_btn.bind(on_press=on_yes)
+        no_btn.bind(on_press=on_no)
+        popup.open()
+
     # ---------- Плашка добавления ----------
     def open_add_popup(self, *a):
         try:
@@ -744,9 +977,11 @@ class MedApp(App):
         days_row = BoxLayout(size_hint_y=None, height=dp(76), spacing=dp(8))
         days_box = RoundedBox(padding=[dp(12), dp(4), dp(12), dp(4)])
         days_box.bg_color = C("INPUT_BG")
+        # Поле занимает всю высоту квадрата, центрирование
+        # считается от фактической высоты поля — цифра встаёт в середину.
         days_input = TextInput(text="7", input_filter='int', font_size=sp(30),
                                font_name=FONT, halign='center', multiline=False,
-                               write_tab=False, size_hint_y=None,
+                               write_tab=False, size_hint_y=1,
                                background_normal='', background_active='',
                                background_color=(0, 0, 0, 0),
                                foreground_color=C("DARK"),
@@ -767,7 +1002,7 @@ class MedApp(App):
                 val = int(days_input.text.strip() or "0")
             except ValueError:
                 val = 0
-            days_input.text = str(max(1, val + delta))
+            days_input.text = str(max(1, min(365, val + delta)))
 
         b_min.bind(on_press=lambda x: safe_call(bump, x, -1))
         b_plus.bind(on_press=lambda x: safe_call(bump, x, +1))
@@ -784,6 +1019,8 @@ class MedApp(App):
         for mt in MED_TIMES:
             b = RoundedButton(text=mt, font_size=sp(16), bold=True,
                               bg_color=C("LIGHT"), color=C("DARK"))
+            # Страховка: каждое открытие окна начинается с пустого выбора
+            b.selected = False
             meal_btns[mt] = b
             meals_row.add_widget(b)
 
@@ -887,7 +1124,7 @@ class MedApp(App):
         cur_days = max(1, (date.fromisoformat(med["end"]) - start).days + 1)
         days_input = TextInput(text=str(cur_days), input_filter='int', font_size=sp(30),
                                font_name=FONT, halign='center', multiline=False,
-                               write_tab=False, size_hint_y=None,
+                               write_tab=False, size_hint_y=1,
                                background_normal='', background_active='',
                                background_color=(0, 0, 0, 0),
                                foreground_color=C("DARK"),
@@ -908,7 +1145,7 @@ class MedApp(App):
                 val = int(days_input.text.strip() or "0")
             except ValueError:
                 val = 0
-            days_input.text = str(max(1, val + delta))
+            days_input.text = str(max(1, min(365, val + delta)))
 
         b_min.bind(on_press=lambda x: safe_call(bump, x, -1))
         b_plus.bind(on_press=lambda x: safe_call(bump, x, +1))
@@ -929,6 +1166,8 @@ class MedApp(App):
                 b.selected = True
                 b.bg_color = C("ACCENT")
                 b.color = C("WHITE")
+            else:
+                b.selected = False
             meal_btns[mt] = b
             meals_row.add_widget(b)
 
@@ -1025,7 +1264,7 @@ class MedApp(App):
         btns.add_widget(yes_btn)
         btns.add_widget(no_btn)
         content.add_widget(btns)
-        popup = styled_popup("Подтверждение", content, size_hint=(0.88, 0.42))
+        popup = styled_popup("Подтверждение", content, size_hint=(0.88, 0.45))
 
         def on_yes(instance):
             def _do_yes():
@@ -1105,15 +1344,15 @@ class MedApp(App):
             else:
                 name_text = f"[b]{med['name']}[/b]"
 
-            # Приём пищи выделен жирным — сразу видно, к какому приёму относится.
             details = f"[b]{meal}[/b] · {med['meal']} · до {end_fmt}"
 
             card = RoundedBox(orientation='vertical', size_hint_y=None,
                               height=dp(150), padding=dp(10), spacing=dp(4))
             card.bg_color = C("CARD_TAKEN") if taken else C("CARD")
 
-            card.add_widget(L(name_text, 21, True, halign='left',
-                              size_hint_y=None, height=dp(38)))
+            # Название с переносом по словам: длинные слова не обрезаются,
+            # высота карточки подстраивается автоматически.
+            card.add_widget(wrap_label(name_text, 21, markup=True))
             card.add_widget(wrap_label(details, 18, markup=True))
             if med.get("note"):
                 card.add_widget(wrap_label(med["note"], 16, C("NOTE")))
@@ -1194,7 +1433,6 @@ class MedApp(App):
                                           size_hint_y=None, height=dp(56)))
             return
 
-        # История учитывает отметки на ЛЮБОЙ день курса, включая будущие.
         total_slots = 0
         taken_slots = 0
         for m in source_meds:
@@ -1240,8 +1478,7 @@ class MedApp(App):
                               height=card_h, padding=dp(10), spacing=dp(4))
             card.bg_color = C("CARD")
 
-            card.add_widget(L(f"[b]{m['name']}[/b]", 17, True,
-                              halign='left', size_hint_y=None, height=dp(26)))
+            card.add_widget(wrap_label(f"[b]{m['name']}[/b]", 17, markup=True))
 
             course = f"Курс: с {start.strftime('%d.%m')} по {end_full.strftime('%d.%m')}"
             if today > end_full:
