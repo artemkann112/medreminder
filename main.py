@@ -248,7 +248,7 @@ class ThemeToggle(Button):
 
 
 class RoundedButton(Button):
-    bg_color = ListProperty(ACCENT)
+    bg_color = ListProperty(C("ACCENT"))
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -275,7 +275,7 @@ class RoundedButton(Button):
 
 
 class RoundedBox(BoxLayout):
-    bg_color = ListProperty(CARD)
+    bg_color = ListProperty(C("CARD"))
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
