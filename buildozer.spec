@@ -1,75 +1,48 @@
 [app]
 
-# Название приложения
 title = MedReminder
 
-# Имя пакета (внутреннее, латиницей, без пробелов)
 package.name = medreminder
-package.domain = org.medreminder
+package.domain = org.artemkann112.medreminder
 
-# Исходники: вся папка репозитория
 source.dir = .
-
-# Какие файлы включать в пакет
 source.include_exts = py,png,jpg,kv,atlas,ttf
 
-# Версия — увеличивается при каждой новой сборке
-version = 1.7
+version = 1.1
 
-# Библиотеки
 requirements = python3,kivy==2.3.0
 
-# Заставка при запуске (пока грузится Python) и иконка на рабочем столе
-presplash.filename = %(source.dir)s/splash.png
-icon.filename = %(source.dir)s/icon.png
-
-# Ориентация
 orientation = portrait
+fullscreen = 0
 
-# Полный экран
-fullscreen = 1
+# Заставка и иконка. Если файла icon.png в репозитории нет —
+# удалите следующую строку.
+icon.filename = icon.png
+presplash.filename = splash.png
 
-# Закрепляем проверенную версию python-for-android:
-# она ставит в приложение Python 3.11, под который Kivy 2.3.0 собирается.
-p4a.branch = v2024.01.21
-p4a.python_version = 3.11
-
-# Разрешения Android (на будущее — экспорт файлов)
-android.permissions = WRITE_EXTERNAL_STORAGE
-
-# Версия Android: минимум 7.0, только 64-битная сборка —
-# APK легче, установка быстрее. Практически все телефоны последних лет 64-битные.
-android.api = 31
-android.minapi = 21
+# === ЦЕЛЕВАЯ ВЕРСИЯ ANDROID — это и есть правка против Google Защиты ===
+# Целевой API 34: приложение считается современным, блокировка снимается.
+android.api = 34
+# Минимальная версия: Android 7.0 и новее.
+android.minapi = 24
+# Только 64-битная архитектура — так было и раньше.
 android.archs = arm64-v8a
+
+# Разрешения: пока не нужны ни микрофон, ни уведомления.
+android.permissions =
+
+# Разрешаем Android сохранять данные приложения в резервных копиях.
+android.allow_backup = True
+
+# Автоматически принимать лицензии SDK при сборке.
 android.accept_sdk_license = True
 
-#
-# Строки ниже обычно менять не нужно
-#
+# Логи сборки в GitHub Actions: без этого при падении не видно причин.
+log_level = 2
+warn_on_root = 1
 
-# (str) Кодировка исходников
-source.encoding = utf-8
-
-# (list) Файлы, которые НЕ включать в пакет
-#source.exclude_exts = spec
-
-# (list) Папки, которые НЕ включать в пакет
-source.exclude_dirs = tests, bin, venv, .git, .github, .buildozer
-
-# (str) Дополнительно к gradle
-#android.gradle_extra_options =
-
-# (str) Точка входа приложения
-#android.entrypoint =
-
-# (bool) Разрешить установку на SD-карту
-android.allow_backup = False
 
 [buildozer]
 
-# (int) Уровень логов: 2 = подробный
 log_level = 2
-
-# (int) Показывать предупреждение, если запускается от root
 warn_on_root = 1
