@@ -148,9 +148,7 @@ def plain_label(text, size, color=(1, 1, 1, 1)):
 
 
 def center_line_input(inst, *a):
-    """Держит одиночную строку TextInput по вертикальному центру поля.
-    Поле занимает всю высоту контейнера, а отступы считаются
-    от его фактической высоты и высоты строки текста."""
+    """Держит одиночную строку TextInput по вертикальному центру поля."""
     try:
         lh = inst.line_height or dp(20)
         pad = max(0, (inst.height - lh) / 2.0)
@@ -160,7 +158,6 @@ def center_line_input(inst, *a):
 
 
 def request_android_permissions():
-    """Просим доступ к памяти, чтобы сохранять и читать резервные копии."""
     try:
         from android.permissions import request_permissions, Permission
         request_permissions([Permission.WRITE_EXTERNAL_STORAGE,
@@ -203,8 +200,10 @@ class SpinnerOption(Button):
         super().__init__(**kwargs)
         self.background_normal = ''
         self.background_down = ''
-        self.background_color = C("WHITE")
-        self.background_disabled_color = C("WHITE")
+        # Цвета пунктов выпадающего списка берём из темы: в тёмной теме
+        # плашка тёмная, текст светлый — всегда читаемо.
+        self.background_color = C("CARD")
+        self.background_disabled_color = C("CARD")
         self.color = C("DARK")
         self.font_name = FONT
         self.font_size = sp(16)
@@ -315,7 +314,8 @@ class MedApp(App):
         global theme_mode
         os.makedirs(self.user_data_dir, exist_ok=True)
         self.data_file = os.path.join(self.user_data_dir, "meds_data.json")
-        self.safety_file = os.path.join(self.user_data_dir, "meds_data_backup_before_restore.json")
+        self.safety_file = os.path.join(self.user_data_dir,
+                                        "meds_data_backup_before_restore.json")
         self.name_file = os.path.join(self.user_data_dir, "user_name.json")
         self.theme_file = os.path.join(self.user_data_dir, "theme.json")
 
@@ -329,7 +329,8 @@ class MedApp(App):
         self.selected_date = date.today()
         self.history_filter = "Все лекарства"
         self.meal_filter = "Все"
-        self.week_start = self.selected_date - timedelta(days=self.selected_date.weekday())
+        self.week_start = self.selected_date - timedelta(
+            days=self.selected_date.weekday())
 
         self.main_root = self.build_main_ui()
         splash = self.build_splash()
@@ -360,7 +361,12 @@ class MedApp(App):
                 json.dump({"theme": self.theme_mode}, f)
         except Exception:
             pass
+        prev_tab = getattr(self, "current_tab", "calendar")
+        prev_expanded = getattr(self, "week_expanded", False)
         self.main_root = self.build_main_ui()
+        self.week_expanded = prev_expanded
+        self.set_week_mode()
+        self.switch_tab(prev_tab)
         self.root.clear_widgets()
         self.root.add_widget(self.main_root)
         self.list_title.text = "Тема переключена"
@@ -369,7 +375,8 @@ class MedApp(App):
     def show_runtime_error(self, tb_text):
         try:
             last = tb_text.strip().splitlines()[-1] if tb_text.strip() else "неизвестная ошибка"
-            self.list_title.text = "ОШИБКА: " + last[:80]
+            if hasattr(self, "list_title"):
+                self.list_title.text = "ОШИБКА: " + last[:80]
         except Exception:
             pass
         try:
@@ -409,9 +416,11 @@ class MedApp(App):
             lay._bg_rect.size = inst.size
         lay.bind(pos=sync_bg, size=sync_bg)
 
-        splash_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "splash.png")
+        splash_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                   "splash.png")
         if os.path.exists(splash_path):
-            img = KivyImage(source=splash_path, allow_stretch=True, keep_ratio=True)
+            img = KivyImage(source=splash_path, allow_stretch=True,
+                            keep_ratio=True)
             img.size_hint = (1, 1)
             lay.add_widget(img)
 
@@ -420,8 +429,7 @@ class MedApp(App):
         card.orientation = 'vertical'
         card.padding = dp(14)
         card.spacing = dp(10)
-        t1 = L("[b]MedReminder[/b]", 34, True,
-               size_hint_y=None, height=dp(50))
+        t1 = L("[b]MedReminder[/b]", 34, True, size_hint_y=None, height=dp(50))
         t2 = L("[b]Среди пилюлек[/b]", 20, True, C("GREEN"),
                size_hint_y=None, height=dp(30))
         t3 = L("[b]Сделал: artemkann112[/b]", 17, True,
@@ -440,33 +448,42 @@ class MedApp(App):
 
     # ---------- Главный экран ----------
     def build_main_ui(self):
-        root = BoxLayout(orientation='vertical', padding=dp(12), spacing=dp(8))
+        root = BoxLayout(orientation='vertical', padding=dp(10), spacing=dp(6))
         with root.canvas.before:
             self._bg_col = Color(rgba=C("BG"))
             self._bg_rect = Rectangle()
         root.bind(pos=self._sync_bg, size=self._sync_bg)
 
-        greet_row = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(8))
-        back_btn = RoundedButton(text="←", font_size=sp(26), bold=True,
+        greet_row = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(8))
+        back_btn = RoundedButton(text="←", font_size=sp(24), bold=True,
                                  bg_color=C("LIGHT"), color=C("DARK"),
-                                 size_hint=(None, 1), width=dp(56))
+                                 size_hint=(None, 1), width=dp(48))
         back_btn.bind(on_press=lambda x: safe_call(self.switch_tab, "calendar"))
-        self.greeting_label = L(f"Здравствуйте, {self.user_name}!" if self.user_name else "",
-                                18, True, size_hint_x=1)
+        self.greeting_label = L(
+            f"Здравствуйте, {self.user_name}!" if self.user_name else "",
+            17, True)
         toggle_btn = ThemeToggle(on_toggle=self.toggle_theme,
-                                 size_hint=(None, 1), width=dp(56))
+                                 size_hint=(None, 1), width=dp(48))
         greet_row.add_widget(back_btn)
         greet_row.add_widget(self.greeting_label)
         greet_row.add_widget(toggle_btn)
         root.add_widget(greet_row)
 
-        tabs = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(6))
-        self.tab_cal_btn = RoundedButton(text="Календарь", font_size=sp(16), bold=True, bg_color=C("ACCENT"))
-        self.tab_hist_btn = RoundedButton(text="История", font_size=sp(16), bold=True, bg_color=C("LIGHT"), color=C("DARK"))
-        self.tab_set_btn = RoundedButton(text="Настройки", font_size=sp(16), bold=True, bg_color=C("LIGHT"), color=C("DARK"))
-        self.tab_cal_btn.bind(on_press=lambda x: safe_call(self.switch_tab, "calendar"))
-        self.tab_hist_btn.bind(on_press=lambda x: safe_call(self.switch_tab, "history"))
-        self.tab_set_btn.bind(on_press=lambda x: safe_call(self.switch_tab, "settings"))
+        tabs = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(6))
+        self.tab_cal_btn = RoundedButton(text="Календарь", font_size=sp(15),
+                                         bold=True, bg_color=C("ACCENT"))
+        self.tab_hist_btn = RoundedButton(text="История", font_size=sp(15),
+                                          bold=True, bg_color=C("LIGHT"),
+                                          color=C("DARK"))
+        self.tab_set_btn = RoundedButton(text="Настройки", font_size=sp(15),
+                                         bold=True, bg_color=C("LIGHT"),
+                                         color=C("DARK"))
+        self.tab_cal_btn.bind(on_press=lambda x: safe_call(self.switch_tab,
+                                                           "calendar"))
+        self.tab_hist_btn.bind(on_press=lambda x: safe_call(self.switch_tab,
+                                                            "history"))
+        self.tab_set_btn.bind(on_press=lambda x: safe_call(self.switch_tab,
+                                                           "settings"))
         tabs.add_widget(self.tab_cal_btn)
         tabs.add_widget(self.tab_hist_btn)
         tabs.add_widget(self.tab_set_btn)
@@ -475,39 +492,19 @@ class MedApp(App):
         self.content = BoxLayout(orientation='vertical')
         root.add_widget(self.content)
 
-        # ===== КАЛЕНДАРЬ =====
-        self.cal_view = BoxLayout(orientation='vertical', spacing=dp(8))
+        # ===== КАЛЕНДАРЬ (вариант 2: свёрнутая неделя) =====
+        self.cal_view = BoxLayout(orientation='vertical', spacing=dp(6))
 
-        week_header = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(6))
-        prev_btn = RoundedButton(text="<", font_size=sp(26), bold=True, bg_color=C("MID"),
-                                 color=C("DARK"),
-                                 size_hint_x=None, width=dp(58))
-        prev_btn.bind(on_press=lambda x: safe_call(self.change_week, -7))
-        next_btn = RoundedButton(text=">", font_size=sp(26), bold=True, bg_color=C("MID"),
-                                 color=C("DARK"),
-                                 size_hint_x=None, width=dp(58))
-        next_btn.bind(on_press=lambda x: safe_call(self.change_week, 7))
-        self.week_label = L("", 16, True)
-        today_btn = RoundedButton(text="Сегодня", font_size=sp(14), bold=True,
-                                  bg_color=C("LIGHT"), color=C("DARK"),
-                                  size_hint_x=None, width=dp(102))
-        today_btn.bind(on_press=lambda x: safe_call(self.go_today))
-        week_header.add_widget(prev_btn)
-        week_header.add_widget(self.week_label)
-        week_header.add_widget(next_btn)
-        week_header.add_widget(today_btn)
-        self.cal_view.add_widget(week_header)
+        self.week_area = BoxLayout(orientation='vertical', size_hint_y=None,
+                                   height=dp(44), spacing=dp(4))
+        self.cal_view.add_widget(self.week_area)
+        self.week_expanded = False
 
-        self.week_row = BoxLayout(size_hint_y=None, height=dp(92), spacing=dp(5))
-        self.cal_view.add_widget(self.week_row)
-
-        self.selected_label = L("", 16, True, size_hint_y=None, height=dp(28))
-        self.cal_view.add_widget(self.selected_label)
-
-        meals_filter_row = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(6))
+        meals_filter_row = BoxLayout(size_hint_y=None, height=dp(38),
+                                     spacing=dp(5))
         self.meal_filter_btns = {}
         for label in ("Все", "Завтрак", "Обед", "Ужин"):
-            b = RoundedButton(text=label, font_size=sp(15), bold=True,
+            b = RoundedButton(text=label, font_size=sp(13), bold=True,
                               bg_color=C("ACCENT") if label == "Все" else C("LIGHT"),
                               color=C("WHITE") if label == "Все" else C("DARK"))
             b.bind(on_press=lambda x, m=label: safe_call(self.set_meal_filter, m))
@@ -515,18 +512,19 @@ class MedApp(App):
             meals_filter_row.add_widget(b)
         self.cal_view.add_widget(meals_filter_row)
 
-        self.list_title = L("", 16, True, size_hint_y=None, height=dp(28))
+        self.list_title = L("", 15, True, size_hint_y=None, height=dp(26),
+                            halign='left')
         self.cal_view.add_widget(self.list_title)
 
         self.scroll = ScrollView()
-        self.list_layout = GridLayout(cols=1, spacing=dp(8), size_hint_y=None)
+        self.list_layout = GridLayout(cols=1, spacing=dp(6), size_hint_y=None)
         self.list_layout.bind(minimum_height=self.list_layout.setter('height'))
         self.scroll.add_widget(self.list_layout)
         self.cal_view.add_widget(self.scroll)
 
-        action_row = BoxLayout(size_hint_y=None, height=dp(70), spacing=dp(8))
+        action_row = BoxLayout(size_hint_y=None, height=dp(56), spacing=dp(8))
         add_btn = RoundedButton(text="+ Добавить лекарство",
-                                font_size=sp(18), bold=True, bg_color=C("GREEN"))
+                                font_size=sp(16), bold=True, bg_color=C("GREEN"))
         add_btn.bind(on_press=lambda x: safe_call(self.open_add_popup))
         action_row.add_widget(add_btn)
         self.cal_view.add_widget(action_row)
@@ -545,8 +543,9 @@ class MedApp(App):
         self.hist_counter = L("", 16, True, size_hint_y=None, height=dp(28))
         self.hist_view.add_widget(self.hist_counter)
 
-        export_btn = RoundedButton(text="Экспорт в файл", font_size=sp(16), bold=True,
-                                   bg_color=C("ACCENT"), size_hint_y=None, height=dp(50))
+        export_btn = RoundedButton(text="Экспорт в файл", font_size=sp(16),
+                                   bold=True, bg_color=C("ACCENT"),
+                                   size_hint_y=None, height=dp(50))
         export_btn.bind(on_press=lambda x: safe_call(self.export_history))
         self.hist_view.add_widget(export_btn)
 
@@ -568,18 +567,23 @@ class MedApp(App):
         self.name_input = styled_input("Имя для приветствия", height=dp(56),
                                        font_size=sp(17), text=self.user_name)
         inner.add_widget(self.name_input)
-        save_name_btn = RoundedButton(text="Сохранить имя", font_size=sp(16), bold=True,
-                                      bg_color=C("ACCENT"), size_hint_y=None, height=dp(52))
-        save_name_btn.bind(on_press=lambda x: safe_call(self.save_name_from_settings))
+        save_name_btn = RoundedButton(text="Сохранить имя", font_size=sp(16),
+                                      bold=True, bg_color=C("ACCENT"),
+                                      size_hint_y=None, height=dp(52))
+        save_name_btn.bind(on_press=lambda x: safe_call(
+            self.save_name_from_settings))
         inner.add_widget(save_name_btn)
 
         inner.add_widget(L("[b]Резервная копия[/b]", 17, True,
                            size_hint_y=None, height=dp(28)))
-        backup_btn = RoundedButton(text="Сделать резервную копию", font_size=sp(16), bold=True,
-                                   bg_color=C("GREEN"), size_hint_y=None, height=dp(52))
+        backup_btn = RoundedButton(text="Сделать резервную копию",
+                                   font_size=sp(16), bold=True,
+                                   bg_color=C("GREEN"),
+                                   size_hint_y=None, height=dp(52))
         backup_btn.bind(on_press=lambda x: safe_call(self.make_backup))
         inner.add_widget(backup_btn)
-        restore_btn = RoundedButton(text="Восстановить из копии", font_size=sp(16), bold=True,
+        restore_btn = RoundedButton(text="Восстановить из копии",
+                                    font_size=sp(16), bold=True,
                                     bg_color=C("MID"), color=C("DARK"),
                                     size_hint_y=None, height=dp(52))
         restore_btn.bind(on_press=lambda x: safe_call(self.open_restore_popup))
@@ -600,7 +604,7 @@ class MedApp(App):
         self.current_tab = "calendar"
         self.content.add_widget(self.cal_view)
 
-        self.build_week()
+        self.set_week_mode(False)
         self.refresh_list()
         self.update_filter_values()
         return root
@@ -641,13 +645,15 @@ class MedApp(App):
         self.set_info.text = "Имя сохранено"
 
     def ask_name(self):
-        inner = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(12))
+        inner = BoxLayout(orientation='vertical', padding=dp(16),
+                          spacing=dp(12))
         inner.add_widget(L("[b]Как вас зовут?[/b]\nИмя будет отображаться в приветствии.",
                            17, True, size_hint_y=None, height=dp(76)))
         name_input = styled_input("Ваше имя", height=dp(56), font_size=sp(17))
         inner.add_widget(name_input)
         ok_btn = RoundedButton(text="Сохранить", font_size=sp(19), bold=True,
-                               bg_color=C("GREEN"), size_hint_y=None, height=dp(56))
+                               bg_color=C("GREEN"), size_hint_y=None,
+                               height=dp(56))
         inner.add_widget(ok_btn)
         popup = styled_popup("Добро пожаловать!", scroll_content(inner),
                              size_hint=(0.92, 0.5))
@@ -733,22 +739,80 @@ class MedApp(App):
         self.save_data()
         self.refresh_list()
 
-    # ---------- Неделя ----------
-    def change_week(self, delta):
-        self.week_start += timedelta(days=delta)
-        self.build_week()
+    # ---------- Неделя: свёрнутая / развёрнутая ----------
+    def set_week_mode(self, expanded=None):
+        if expanded is not None:
+            self.week_expanded = expanded
+        self.week_area.clear_widgets()
+        if self.week_expanded:
+            self.week_area.add_widget(self._build_week_full())
+            self.week_area.height = dp(48 + 4 + 52)
+        else:
+            self.week_area.add_widget(self._build_week_strip())
+            self.week_area.height = dp(44)
 
-    def go_today(self):
-        self.selected_date = date.today()
-        self.week_start = self.selected_date - timedelta(days=self.selected_date.weekday())
+    def _build_week_strip(self):
+        row = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(6))
+        prev_day = RoundedButton(text="<", font_size=sp(20), bold=True,
+                                 bg_color=C("MID"), color=C("DARK"),
+                                 size_hint_x=None, width=dp(46))
+        prev_day.bind(on_press=lambda x: safe_call(self.step_day, -1))
+        d0 = self.week_start
+        d1 = d0 + timedelta(days=6)
+        strip = RoundedButton(
+            text=f"{d0.strftime('%d.%m')} — {d1.strftime('%d.%m')}",
+            font_size=sp(15), bold=True, bg_color=C("LIGHT"), color=C("DARK"))
+        strip.bind(on_press=lambda x: safe_call(self.set_week_mode, True))
+        next_day = RoundedButton(text=">", font_size=sp(20), bold=True,
+                                 bg_color=C("MID"), color=C("DARK"),
+                                 size_hint_x=None, width=dp(46))
+        next_day.bind(on_press=lambda x: safe_call(self.step_day, 1))
+        row.add_widget(prev_day)
+        row.add_widget(strip)
+        row.add_widget(next_day)
+        return row
+
+    def _build_week_full(self):
+        wrap = BoxLayout(orientation='vertical', size_hint_y=None,
+                         height=dp(104), spacing=dp(4))
+        header = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(6))
+        prev_btn = RoundedButton(text="<", font_size=sp(24), bold=True,
+                                 bg_color=C("MID"), color=C("DARK"),
+                                 size_hint_x=None, width=dp(46))
+        prev_btn.bind(on_press=lambda x: safe_call(self.change_week, -7))
+        self.week_label = L("", 14, True)
+        next_btn = RoundedButton(text=">", font_size=sp(24), bold=True,
+                                 bg_color=C("MID"), color=C("DARK"),
+                                 size_hint_x=None, width=dp(46))
+        next_btn.bind(on_press=lambda x: safe_call(self.change_week, 7))
+        today_btn = RoundedButton(text="Сегодня", font_size=sp(13), bold=True,
+                                  bg_color=C("LIGHT"), color=C("DARK"),
+                                  size_hint_x=None, width=dp(92))
+        today_btn.bind(on_press=lambda x: safe_call(self.go_today))
+        collapse_btn = RoundedButton(text="^", font_size=sp(20), bold=True,
+                                     bg_color=C("MID"), color=C("DARK"),
+                                     size_hint_x=None, width=dp(44))
+        collapse_btn.bind(on_press=lambda x: safe_call(self.set_week_mode,
+                                                       False))
+        header.add_widget(prev_btn)
+        header.add_widget(self.week_label)
+        header.add_widget(next_btn)
+        header.add_widget(today_btn)
+        header.add_widget(collapse_btn)
+        wrap.add_widget(header)
+
+        self.week_row = BoxLayout(size_hint_y=None, height=dp(52),
+                                  spacing=dp(4))
         self.build_week()
-        self.refresh_list()
+        wrap.add_widget(self.week_row)
+        return wrap
 
     def build_week(self):
         self.week_row.clear_widgets()
         d0 = self.week_start
         d1 = d0 + timedelta(days=6)
-        self.week_label.text = f"{d0.strftime('%d.%m')} — {d1.strftime('%d.%m')}"
+        if hasattr(self, "week_label"):
+            self.week_label.text = f"{d0.strftime('%d.%m')} — {d1.strftime('%d.%m')}"
         today = date.today()
         for i in range(7):
             d = d0 + timedelta(days=i)
@@ -762,20 +826,41 @@ class MedApp(App):
             else:
                 bg, fg = C("LIGHT"), C("DARK")
             text = f"{DAYS_RU[d.weekday()]}\n{d.day}"
-            btn = RoundedButton(text=text, font_size=sp(22), bold=True, bg_color=bg, color=fg)
+            btn = RoundedButton(text=text, font_size=sp(14), bold=True,
+                                bg_color=bg, color=fg)
             btn.bind(on_press=lambda x, dd=d: safe_call(self.select_date, dd))
             self.week_row.add_widget(btn)
 
     def day_has_meds(self, d):
         d_iso = d.isoformat()
-        return any(m.get("start", "0000-00-00") <= d_iso <= m.get("end", "9999-99-99") for m in self.meds)
+        return any(m.get("start", "0000-00-00") <= d_iso <= m.get("end", "9999-99-99")
+                   for m in self.meds)
+
+    def step_day(self, delta):
+        self.selected_date = self.selected_date + timedelta(days=delta)
+        ws = self.selected_date - timedelta(days=self.selected_date.weekday())
+        if ws != self.week_start:
+            self.week_start = ws
+        self.set_week_mode()
+        self.refresh_list()
+
+    def change_week(self, delta):
+        self.week_start += timedelta(days=delta)
+        self.set_week_mode()
+
+    def go_today(self):
+        self.selected_date = date.today()
+        self.week_start = self.selected_date - timedelta(
+            days=self.selected_date.weekday())
+        self.set_week_mode()
+        self.refresh_list()
 
     def select_date(self, d):
         self.selected_date = d
         ws = d - timedelta(days=d.weekday())
         if ws != self.week_start:
             self.week_start = ws
-        self.build_week()
+        self.set_week_mode()
         self.refresh_list()
 
     def set_meal_filter(self, m):
@@ -788,9 +873,6 @@ class MedApp(App):
 
     # ---------- Папка для резервных копий ----------
     def get_backup_dir(self):
-        """Папка «Загрузки» на Android — она переживает удаление
-        приложения. Если системный путь недоступен (например, на ПК),
-        используем служебную папку приложения."""
         try:
             from jnius import autoclass
             Environment = autoclass("android.os.Environment")
@@ -823,17 +905,19 @@ class MedApp(App):
             self.set_info.text = f"Не удалось сохранить копию: {e}"
 
     def show_backup_done_popup(self, filepath):
-        content = BoxLayout(orientation='vertical', padding=dp(12), spacing=dp(12))
+        content = BoxLayout(orientation='vertical', padding=dp(12),
+                            spacing=dp(12))
         content.add_widget(L("[b]Копия сохранена[/b]", 17, True,
                              size_hint_y=None, height=dp(32)))
         content.add_widget(L(filepath, 13, False, halign='left',
                              size_hint_y=None, height=dp(80)))
-        content.add_widget(wrap_label("Файл лежит в «Загрузках» телефона. "
-                                      "Он сохранится даже после удаления "
-                                      "приложения — храните его в облаке "
-                                      "или на другом телефоне.", 14, C("MUTED")))
+        content.add_widget(wrap_label(
+            "Файл лежит в «Загрузках» телефона. Он сохранится даже после "
+            "удаления приложения — храните его в облаке или на другом "
+            "телефоне.", 14, C("MUTED")))
         ok_btn = RoundedButton(text="Понятно", font_size=sp(17), bold=True,
-                               bg_color=C("ACCENT"), size_hint_y=None, height=dp(50))
+                               bg_color=C("ACCENT"), size_hint_y=None,
+                               height=dp(50))
         content.add_widget(ok_btn)
         popup = styled_popup("Резервная копия", content, size_hint=(0.92, 0.5))
         ok_btn.bind(on_press=lambda x: popup.dismiss())
@@ -841,19 +925,22 @@ class MedApp(App):
 
     # ---------- Восстановление из копии ----------
     def open_restore_popup(self):
-        content = BoxLayout(orientation='vertical', padding=dp(8), spacing=dp(8))
+        content = BoxLayout(orientation='vertical', padding=dp(8),
+                            spacing=dp(8))
         chooser = FileChooserIconView(path=self.get_backup_dir(),
                                       filters=['*.json'])
         content.add_widget(chooser, index=1)
-        pick_btn = RoundedButton(text="Выбрать этот файл", font_size=sp(16), bold=True,
-                                 bg_color=C("ACCENT"), size_hint_y=None, height=dp(52),
+        pick_btn = RoundedButton(text="Выбрать этот файл", font_size=sp(16),
+                                 bold=True, bg_color=C("ACCENT"),
+                                 size_hint_y=None, height=dp(52),
                                  disabled=True)
         content.add_widget(pick_btn)
         cancel_btn = RoundedButton(text="Отмена", font_size=sp(16), bold=True,
                                    bg_color=C("LIGHT"), color=C("DARK"),
                                    size_hint_y=None, height=dp(48))
         content.add_widget(cancel_btn)
-        popup = styled_popup("Выберите файл копии", content, size_hint=(0.97, 0.92))
+        popup = styled_popup("Выберите файл копии", content,
+                             size_hint=(0.97, 0.92))
 
         def on_selection_change(fc, *a):
             pick_btn.disabled = not bool(fc.selection)
@@ -880,7 +967,6 @@ class MedApp(App):
             self.set_info.text = "Файл не подходит: не удалось прочитать"
             return
 
-        # Принимаем и новый формат (dict с ключом meds), и старый (список)
         if isinstance(raw, dict) and "meds" in raw:
             meds = raw.get("meds")
             created = raw.get("created", "")
@@ -908,14 +994,15 @@ class MedApp(App):
         if created_str:
             info += f"\nКопия создана: {created_str}"
 
-        content = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(12))
-        content.add_widget(L(f"Заменить все данные на данные из копии?\n\n[b]{info}[/b]\n"
-                             "Вернуть будет нельзя — но перед заменой "
-                             "приложение сохранит текущие данные в страховочную копию.",
-                             16, True))
+        content = BoxLayout(orientation='vertical', padding=dp(14),
+                            spacing=dp(12))
+        content.add_widget(L(
+            f"Заменить все данные на данные из копии?\n\n[b]{info}[/b]\n"
+            "Вернуть будет нельзя — но перед заменой приложение сохранит "
+            "текущие данные в страховочную копию.", 16, True))
         btns = BoxLayout(size_hint_y=None, height=dp(56), spacing=dp(10))
-        yes_btn = RoundedButton(text="Да, заменить", font_size=sp(16), bold=True,
-                                bg_color=C("BRICK"))
+        yes_btn = RoundedButton(text="Да, заменить", font_size=sp(16),
+                                bold=True, bg_color=C("BRICK"))
         no_btn = RoundedButton(text="Отмена", font_size=sp(16), bold=True,
                                bg_color=C("LIGHT"), color=C("DARK"))
         btns.add_widget(yes_btn)
@@ -925,7 +1012,6 @@ class MedApp(App):
 
         def on_yes(instance):
             def _do_yes():
-                # Страховочная копия текущих данных
                 try:
                     with open(self.safety_file, 'w', encoding='utf-8') as f:
                         json.dump({"app": "MedReminder", "version": 1,
@@ -941,7 +1027,7 @@ class MedApp(App):
                     self.greeting_label.text = f"Здравствуйте, {user_name}!"
                 self.save_data()
                 popup.dismiss()
-                self.build_week()
+                self.set_week_mode()
                 self.refresh_list()
                 self.update_filter_values()
                 self.set_info.text = ("Данные восстановлены из копии. "
@@ -955,6 +1041,25 @@ class MedApp(App):
         no_btn.bind(on_press=on_no)
         popup.open()
 
+    # ---------- Поле названия с переносом ----------
+    def make_name_input(self, hint="Название лекарства", text=""):
+        ti = TextInput(hint_text=hint, text=text,
+                       font_size=sp(16), font_name=FONT, multiline=True,
+                       background_normal='', background_active='',
+                       background_color=C("INPUT_BG"),
+                       foreground_color=C("DARK"),
+                       hint_text_color=C("HINT"),
+                       cursor_color=C("DARK"),
+                       size_hint_y=None, height=dp(56),
+                       padding=[dp(12), dp(14), dp(12), 0])
+
+        def _no_newline(inst, *a):
+            if "\n" in inst.text:
+                inst.text = inst.text.replace("\n", " ")
+
+        ti.bind(text=_no_newline)
+        return ti
+
     # ---------- Плашка добавления ----------
     def open_add_popup(self, *a):
         try:
@@ -964,10 +1069,10 @@ class MedApp(App):
             self.show_runtime_error(traceback.format_exc())
 
     def _open_add_popup_inner(self, *a):
-        content = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(10))
+        content = BoxLayout(orientation='vertical', padding=dp(16),
+                            spacing=dp(10))
 
-        name_input = styled_input("Название лекарства", height=dp(56),
-                                  font_size=sp(18))
+        name_input = self.make_name_input()
         content.add_widget(name_input)
 
         days_lbl = L("[b]Сколько дней пить:[/b]", 16, True,
@@ -977,11 +1082,10 @@ class MedApp(App):
         days_row = BoxLayout(size_hint_y=None, height=dp(76), spacing=dp(8))
         days_box = RoundedBox(padding=[dp(12), dp(4), dp(12), dp(4)])
         days_box.bg_color = C("INPUT_BG")
-        # Поле занимает всю высоту квадрата, центрирование
-        # считается от фактической высоты поля — цифра встаёт в середину.
         days_input = TextInput(text="7", input_filter='int', font_size=sp(30),
-                               font_name=FONT, halign='center', multiline=False,
-                               write_tab=False, size_hint_y=1,
+                               font_name=FONT, halign='center',
+                               multiline=False, write_tab=False,
+                               size_hint_y=1,
                                background_normal='', background_active='',
                                background_color=(0, 0, 0, 0),
                                foreground_color=C("DARK"),
@@ -992,9 +1096,11 @@ class MedApp(App):
                         focus=center_line_input)
         days_box.add_widget(days_input)
         days_row.add_widget(days_box)
-        b_min = RoundedButton(text="-", font_size=sp(28), bold=True, bg_color=C("MID"),
-                              color=C("DARK"), size_hint_x=None, width=dp(64))
-        b_plus = RoundedButton(text="+", font_size=sp(28), bold=True, bg_color=C("ACCENT"),
+        b_min = RoundedButton(text="-", font_size=sp(28), bold=True,
+                              bg_color=C("MID"), color=C("DARK"),
+                              size_hint_x=None, width=dp(64))
+        b_plus = RoundedButton(text="+", font_size=sp(28), bold=True,
+                               bg_color=C("ACCENT"),
                                size_hint_x=None, width=dp(64))
 
         def bump(btn, delta):
@@ -1019,7 +1125,6 @@ class MedApp(App):
         for mt in MED_TIMES:
             b = RoundedButton(text=mt, font_size=sp(16), bold=True,
                               bg_color=C("LIGHT"), color=C("DARK"))
-            # Страховка: каждое открытие окна начинается с пустого выбора
             b.selected = False
             meal_btns[mt] = b
             meals_row.add_widget(b)
@@ -1041,13 +1146,15 @@ class MedApp(App):
         content.add_widget(spinner)
 
         note_input = styled_input("Примечание (напр. за 30 минут до еды)",
-                                  height=dp(80), font_size=sp(16), multiline=True)
+                                  height=dp(80), font_size=sp(16),
+                                  multiline=True)
         content.add_widget(note_input)
 
         btns = BoxLayout(size_hint_y=None, height=dp(60), spacing=dp(10))
         cancel_btn = RoundedButton(text="Отмена", font_size=sp(17), bold=True,
                                    bg_color=C("LIGHT"), color=C("DARK"))
-        ok_btn = RoundedButton(text="Добавить", font_size=sp(19), bold=True, bg_color=C("GREEN"))
+        ok_btn = RoundedButton(text="Добавить", font_size=sp(19), bold=True,
+                               bg_color=C("GREEN"))
         btns.add_widget(cancel_btn)
         btns.add_widget(ok_btn)
         content.add_widget(btns)
@@ -1058,13 +1165,13 @@ class MedApp(App):
         def on_ok(instance):
             def _do_ok():
                 name = name_input.text.strip()
-                meals = [mt for mt, b in meal_btns.items() if getattr(b, 'selected', False)]
+                meals = [mt for mt, b in meal_btns.items()
+                         if getattr(b, 'selected', False)]
                 if not name:
                     name_input.hint_text = "Введите название!"
                     return
                 if not meals:
                     meals_lbl.text = "[b][color=%s]Выберите приём пищи![/color][/b]" % C("BAD_HEX")
-                    meals_lbl.height = dp(40)
                     return
                 try:
                     days = int(days_input.text.strip())
@@ -1072,7 +1179,6 @@ class MedApp(App):
                         raise ValueError
                 except ValueError:
                     days_lbl.text = "[b][color=%s]Укажите число дней![/color][/b]" % C("BAD_HEX")
-                    days_lbl.height = dp(40)
                     return
 
                 start = self.selected_date
@@ -1080,11 +1186,12 @@ class MedApp(App):
                 med = {
                     "name": name, "meals": meals, "meal": spinner.text,
                     "note": note_input.text.strip(),
-                    "start": start.isoformat(), "end": end.isoformat(), "taken": []
+                    "start": start.isoformat(), "end": end.isoformat(),
+                    "taken": []
                 }
                 self.meds.append(med)
                 self.save_data()
-                self.build_week()
+                self.set_week_mode()
                 self.refresh_list()
                 self.update_filter_values()
                 popup.dismiss()
@@ -1107,10 +1214,10 @@ class MedApp(App):
             self.show_runtime_error(traceback.format_exc())
 
     def _edit_med_inner(self, med):
-        content = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(10))
+        content = BoxLayout(orientation='vertical', padding=dp(16),
+                            spacing=dp(10))
 
-        name_input = styled_input("Название лекарства", height=dp(56),
-                                  font_size=sp(18), text=med["name"])
+        name_input = self.make_name_input(text=med["name"])
         content.add_widget(name_input)
 
         days_lbl = L("[b]Сколько дней пить:[/b]", 16, True,
@@ -1122,8 +1229,9 @@ class MedApp(App):
         days_box.bg_color = C("INPUT_BG")
         start = date.fromisoformat(med["start"])
         cur_days = max(1, (date.fromisoformat(med["end"]) - start).days + 1)
-        days_input = TextInput(text=str(cur_days), input_filter='int', font_size=sp(30),
-                               font_name=FONT, halign='center', multiline=False,
+        days_input = TextInput(text=str(cur_days), input_filter='int',
+                               font_size=sp(30), font_name=FONT,
+                               halign='center', multiline=False,
                                write_tab=False, size_hint_y=1,
                                background_normal='', background_active='',
                                background_color=(0, 0, 0, 0),
@@ -1135,9 +1243,11 @@ class MedApp(App):
                         focus=center_line_input)
         days_box.add_widget(days_input)
         days_row.add_widget(days_box)
-        b_min = RoundedButton(text="-", font_size=sp(28), bold=True, bg_color=C("MID"),
-                              color=C("DARK"), size_hint_x=None, width=dp(64))
-        b_plus = RoundedButton(text="+", font_size=sp(28), bold=True, bg_color=C("ACCENT"),
+        b_min = RoundedButton(text="-", font_size=sp(28), bold=True,
+                              bg_color=C("MID"), color=C("DARK"),
+                              size_hint_x=None, width=dp(64))
+        b_plus = RoundedButton(text="+", font_size=sp(28), bold=True,
+                               bg_color=C("ACCENT"),
                                size_hint_x=None, width=dp(64))
 
         def bump(btn, delta):
@@ -1195,13 +1305,15 @@ class MedApp(App):
         btns = BoxLayout(size_hint_y=None, height=dp(60), spacing=dp(10))
         cancel_btn = RoundedButton(text="Отмена", font_size=sp(17), bold=True,
                                    bg_color=C("LIGHT"), color=C("DARK"))
-        ok_btn = RoundedButton(text="Сохранить", font_size=sp(19), bold=True, bg_color=C("GREEN"))
+        ok_btn = RoundedButton(text="Сохранить", font_size=sp(19), bold=True,
+                               bg_color=C("GREEN"))
         btns.add_widget(cancel_btn)
         btns.add_widget(ok_btn)
         content.add_widget(btns)
 
-        del_btn = RoundedButton(text="Удалить лекарство", font_size=sp(17), bold=True,
-                                bg_color=C("BRICK"), size_hint_y=None, height=dp(52))
+        del_btn = RoundedButton(text="Удалить лекарство", font_size=sp(17),
+                                bold=True, bg_color=C("BRICK"),
+                                size_hint_y=None, height=dp(52))
         content.add_widget(del_btn)
 
         popup = styled_popup(f"Изменить: {med['name'][:20]}",
@@ -1211,13 +1323,13 @@ class MedApp(App):
         def on_save(instance):
             def _do_save():
                 name = name_input.text.strip()
-                meals = [mt for mt, b in meal_btns.items() if getattr(b, 'selected', False)]
+                meals = [mt for mt, b in meal_btns.items()
+                         if getattr(b, 'selected', False)]
                 if not name:
                     name_input.hint_text = "Введите название!"
                     return
                 if not meals:
                     meals_lbl.text = "[b][color=%s]Выберите приём пищи![/color][/b]" % C("BAD_HEX")
-                    meals_lbl.height = dp(40)
                     return
                 try:
                     days = int(days_input.text.strip())
@@ -1225,7 +1337,6 @@ class MedApp(App):
                         raise ValueError
                 except ValueError:
                     days_lbl.text = "[b][color=%s]Укажите число дней![/color][/b]" % C("BAD_HEX")
-                    days_lbl.height = dp(40)
                     return
 
                 med["name"] = name
@@ -1234,7 +1345,7 @@ class MedApp(App):
                 med["note"] = note_input.text.strip()
                 med["end"] = (start + timedelta(days=days - 1)).isoformat()
                 self.save_data()
-                self.build_week()
+                self.set_week_mode()
                 self.refresh_list()
                 self.update_filter_values()
                 popup.dismiss()
@@ -1254,11 +1365,13 @@ class MedApp(App):
         popup.open()
 
     def confirm_delete(self, med):
-        content = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(12))
+        content = BoxLayout(orientation='vertical', padding=dp(14),
+                            spacing=dp(12))
         content.add_widget(L(f"Удалить лекарство?\n\n[b]{med['name']}[/b]",
                              17, True))
         btns = BoxLayout(size_hint_y=None, height=dp(56), spacing=dp(10))
-        yes_btn = RoundedButton(text="Да, удалить", font_size=sp(17), bold=True, bg_color=C("BRICK"))
+        yes_btn = RoundedButton(text="Да, удалить", font_size=sp(17),
+                                bold=True, bg_color=C("BRICK"))
         no_btn = RoundedButton(text="Отмена", font_size=sp(17), bold=True,
                                bg_color=C("LIGHT"), color=C("DARK"))
         btns.add_widget(yes_btn)
@@ -1272,7 +1385,7 @@ class MedApp(App):
                     self.meds.remove(med)
                     self.save_data()
                 popup.dismiss()
-                self.build_week()
+                self.set_week_mode()
                 self.refresh_list()
                 self.update_filter_values()
                 self.list_title.text = f"{med['name']} удалено"
@@ -1297,28 +1410,28 @@ class MedApp(App):
         self.list_layout.clear_widgets()
         d_iso = self.selected_date.isoformat()
 
-        base = f"Выбрано: {self.selected_date.strftime('%d.%m.%Y')}, {DAYS_FULL_RU[self.selected_date.weekday()]}"
-
-        if self.selected_date == date.today():
-            total, done = 0, 0
-            for m in self.meds:
-                if not (m.get("start", "0000-00-00") <= d_iso <= m.get("end", "9999-99-99")):
-                    continue
-                for meal in m.get("meals", []):
-                    total += 1
-                    if self.is_taken(m, d_iso, meal):
-                        done += 1
-            if total > 0:
-                base += f"  ·  принято {done} из {total}"
-        self.selected_label.text = base
-
         if self.meal_filter == "Все":
-            self.list_title.text = "Лекарства на этот день:"
+            base_title = "Лекарства на этот день"
         else:
-            self.list_title.text = f"Лекарства на этот день — {self.meal_filter.lower()}:"
+            base_title = f"Лекарства на этот день — {self.meal_filter.lower()}"
 
         filtered = [m for m in self.meds
                     if m.get("start", "0000-00-00") <= d_iso <= m.get("end", "9999-99-99")]
+
+        total = 0
+        done = 0
+        for m in filtered:
+            meals = m.get("meals", [])
+            if self.meal_filter != "Все":
+                meals = [mt for mt in meals if mt == self.meal_filter]
+            for meal in meals:
+                total += 1
+                if self.is_taken(m, d_iso, meal):
+                    done += 1
+
+        if total > 0:
+            base_title += f"  ·  принято {done} из {total}"
+        self.list_title.text = base_title
 
         cards = []
         for med in filtered:
@@ -1327,7 +1440,8 @@ class MedApp(App):
                 meals = [mt for mt in meals if mt == self.meal_filter]
             for meal in meals:
                 cards.append((med, meal))
-        cards.sort(key=lambda p: (p[0]["name"].lower(), MED_TIMES.index(p[1]) if p[1] in MED_TIMES else 99))
+        cards.sort(key=lambda p: (p[0]["name"].lower(),
+                                  MED_TIMES.index(p[1]) if p[1] in MED_TIMES else 99))
 
         if not cards:
             self.list_layout.add_widget(L("На этот день ничего не назначено",
@@ -1347,28 +1461,28 @@ class MedApp(App):
             details = f"[b]{meal}[/b] · {med['meal']} · до {end_fmt}"
 
             card = RoundedBox(orientation='vertical', size_hint_y=None,
-                              height=dp(150), padding=dp(10), spacing=dp(4))
+                              height=dp(110), padding=dp(8), spacing=dp(3))
             card.bg_color = C("CARD_TAKEN") if taken else C("CARD")
 
-            # Название с переносом по словам: длинные слова не обрезаются,
-            # высота карточки подстраивается автоматически.
-            card.add_widget(wrap_label(name_text, 21, markup=True))
-            card.add_widget(wrap_label(details, 18, markup=True))
+            card.add_widget(wrap_label(name_text, 19, markup=True))
+            card.add_widget(wrap_label(details, 15, markup=True))
             if med.get("note"):
-                card.add_widget(wrap_label(med["note"], 16, C("NOTE")))
+                card.add_widget(wrap_label(med["note"], 14, C("NOTE")))
 
             btns_row = BoxLayout(orientation='horizontal', size_hint_y=None,
-                                 height=dp(52), spacing=dp(6))
+                                 height=dp(44), spacing=dp(6))
 
             taken_btn = RoundedButton(
                 text="Снять" if taken else "Выпито",
-                font_size=sp(14), bold=True,
+                font_size=sp(13), bold=True,
                 bg_color=C("GREEN") if taken else C("PALE_GREEN"),
                 color=C("WHITE") if taken else C("DARK"))
-            taken_btn.bind(on_press=lambda x, m=med, mm=meal: safe_call(self.toggle_taken, m, mm))
+            taken_btn.bind(on_press=lambda x, m=med, mm=meal: safe_call(
+                self.toggle_taken, m, mm))
 
-            edit_btn = RoundedButton(text="Изменить", font_size=sp(14), bold=True,
-                                     bg_color=C("MID"), color=C("DARK"))
+            edit_btn = RoundedButton(text="Изменить", font_size=sp(13),
+                                     bold=True, bg_color=C("MID"),
+                                     color=C("DARK"))
             edit_btn.bind(on_press=lambda x, m=med: safe_call(self.edit_med, m))
 
             btns_row.add_widget(taken_btn)
@@ -1381,7 +1495,7 @@ class MedApp(App):
                 h += card.spacing * max(0, len(kids) - 1)
                 for c in kids:
                     h += c.height
-                card.height = max(dp(130), h)
+                card.height = max(dp(110), h)
 
             for c in card.children:
                 c.bind(height=fit_card, width=fit_card)
@@ -1451,8 +1565,9 @@ class MedApp(App):
             self.hist_counter.text = "Курсы ещё не начались"
 
         # ===== СВОДКА ПО ЛЕКАРСТВАМ =====
-        self.hist_layout.add_widget(L("[b]Сводка по лекарствам[/b]", 17, True, C("GREEN"),
-                                      halign='left', size_hint_y=None, height=dp(32)))
+        self.hist_layout.add_widget(L("[b]Сводка по лекарствам[/b]", 17, True,
+                                      C("GREEN"), halign='left',
+                                      size_hint_y=None, height=dp(32)))
 
         for m in source_meds:
             start = date.fromisoformat(m["start"])
@@ -1464,21 +1579,22 @@ class MedApp(App):
                 if meal not in meals:
                     continue
                 days_total = max(1, (end_full - start).days + 1)
-                days_taken = sum(1 for t in m.get("taken", [])
-                                 if t.endswith(f"@{meal}")
-                                 and start <= date.fromisoformat(t.split("@")[0]) <= end_full)
+                days_taken = sum(
+                    1 for t in m.get("taken", [])
+                    if t.endswith(f"@{meal}")
+                    and start <= date.fromisoformat(t.split("@")[0]) <= end_full)
                 per_meal.append((meal, days_taken, days_total))
 
             tot = sum(t for _, _, t in per_meal)
             tk = sum(k for _, k, _ in per_meal)
             pct = round(100 * tk / tot) if tot > 0 else 0
 
-            card_h = dp(20 + 70 + 26 * len(per_meal) + 4 * (2 + len(per_meal)))
             card = RoundedBox(orientation='vertical', size_hint_y=None,
-                              height=card_h, padding=dp(10), spacing=dp(4))
+                              height=dp(100), padding=dp(10), spacing=dp(3))
             card.bg_color = C("CARD")
 
-            card.add_widget(wrap_label(f"[b]{m['name']}[/b]", 17, markup=True))
+            # Название многострочное: высота карточки подстраивается сама
+            card.add_widget(wrap_label(f"[b]{m['name']}[/b]", 16, markup=True))
 
             course = f"Курс: с {start.strftime('%d.%m')} по {end_full.strftime('%d.%m')}"
             if today > end_full:
@@ -1486,23 +1602,37 @@ class MedApp(App):
             else:
                 left = (end_full - today).days + 1
                 course += f" — осталось {left} дн."
-            card.add_widget(L(course, 14, False,
-                              halign='left', size_hint_y=None, height=dp(22)))
+            card.add_widget(L(course, 13, False, halign='left',
+                              size_hint_y=None, height=dp(20)))
 
             done_color = C("GREEN") if (tot > 0 and tk == tot) else C("DARK")
-            card.add_widget(L(f"Принято {tk} из {tot} приёмов ({pct}%)", 14, True,
-                              done_color, halign='left',
-                              size_hint_y=None, height=dp(22)))
+            card.add_widget(L(f"Принято {tk} из {tot} приёмов ({pct}%)", 13,
+                              True, done_color, halign='left',
+                              size_hint_y=None, height=dp(20)))
 
             for meal, k, t in per_meal:
-                card.add_widget(L(f"     {meal}: {k} из {t}", 14, False,
-                                  halign='left', size_hint_y=None, height=dp(22)))
+                card.add_widget(L(f"     {meal}: {k} из {t}", 13, False,
+                                  halign='left', size_hint_y=None,
+                                  height=dp(20)))
+
+            def fit_card(*a):
+                h = card.padding[1] + card.padding[3]
+                kids = card.children
+                h += card.spacing * max(0, len(kids) - 1)
+                for c in kids:
+                    h += c.height
+                card.height = max(dp(90), h)
+
+            for c in card.children:
+                c.bind(height=fit_card, width=fit_card)
+            fit_card()
 
             self.hist_layout.add_widget(card)
 
         # ===== ЖУРНАЛ ПО ДНЯМ =====
-        self.hist_layout.add_widget(L("[b]Журнал по дням[/b]", 17, True, C("GREEN"),
-                                      halign='left', size_hint_y=None, height=dp(40)))
+        self.hist_layout.add_widget(L("[b]Журнал по дням[/b]", 17, True,
+                                      C("GREEN"), halign='left',
+                                      size_hint_y=None, height=dp(40)))
 
         all_dates = set()
         for m in source_meds:
@@ -1519,25 +1649,23 @@ class MedApp(App):
                                           size_hint_y=None, height=dp(56)))
             return
 
-        for d in sorted(all_dates, reverse=True):
+        # Прямой порядок: ближайшие дни сверху, вглубь курса вниз
+        for d in sorted(all_dates):
             d_iso = d.isoformat()
             day_meds = [m for m in source_meds
                         if m.get("start", "0000-00-00") <= d_iso <= m.get("end", "9999-99-99")]
             if not day_meds:
                 continue
 
-            lines = sum(len(m.get("meals", [])) for m in day_meds)
-            card_h = dp(20 + 30 + 24 * lines + 4 * (1 + lines))
             card = RoundedBox(orientation='vertical', size_hint_y=None,
-                              height=card_h, padding=dp(10), spacing=dp(4))
+                              height=dp(60), padding=dp(10), spacing=dp(3))
             card.bg_color = C("CARD")
 
             day_title = f"[b]{d.strftime('%d.%m.%Y')}[/b] — {DAYS_FULL_RU[d.weekday()]}"
             if d == today:
                 day_title += " (сегодня)"
-            card.add_widget(L(day_title,
-                              16, True, halign='left',
-                              size_hint_y=None, height=dp(28)))
+            card.add_widget(L(day_title, 15, True, halign='left',
+                              size_hint_y=None, height=dp(24)))
 
             for m in day_meds:
                 for meal in m.get("meals", []):
@@ -1548,9 +1676,23 @@ class MedApp(App):
                         status, status_color = "запланировано", C("MUTED_HEX")
                     else:
                         status, status_color = "пропущено", C("BAD_HEX")
-                    card.add_widget(L(f"     {m['name']} — {meal}: [color={status_color}]{status}[/color]",
-                                      14, False, halign='left',
-                                      size_hint_y=None, height=dp(24)))
+                    # Строка многострочная: длинное название переносится,
+                    # карточка растёт по факту — строки не наезжают
+                    card.add_widget(wrap_label(
+                        f"{m['name']} — {meal}: [color={status_color}]{status}[/color]",
+                        14, markup=True))
+
+            def fit_card(*a):
+                h = card.padding[1] + card.padding[3]
+                kids = card.children
+                h += card.spacing * max(0, len(kids) - 1)
+                for c in kids:
+                    h += c.height
+                card.height = max(dp(60), h)
+
+            for c in card.children:
+                c.bind(height=fit_card, width=fit_card)
+            fit_card()
 
             self.hist_layout.add_widget(card)
 
@@ -1586,9 +1728,10 @@ class MedApp(App):
             end = date.fromisoformat(m["end"])
             days_total = max(1, (end - start).days + 1)
             for meal in m.get("meals", []):
-                days_taken = sum(1 for t in m.get("taken", [])
-                                 if t.endswith(f"@{meal}")
-                                 and start <= date.fromisoformat(t.split("@")[0]) <= end)
+                days_taken = sum(
+                    1 for t in m.get("taken", [])
+                    if t.endswith(f"@{meal}")
+                    and start <= date.fromisoformat(t.split("@")[0]) <= end)
                 total_all += days_total
                 taken_all += days_taken
                 lines.append(f"{m['name']} — {meal} ({m['meal']}) "
@@ -1610,7 +1753,7 @@ class MedApp(App):
                 all_dates.add(d)
                 d += timedelta(days=1)
 
-        for d in sorted(all_dates, reverse=True):
+        for d in sorted(all_dates):
             d_iso = d.isoformat()
             day_meds = [m for m in source_meds
                         if m.get("start", "0000-00-00") <= d_iso <= m.get("end", "9999-99-99")]
@@ -1643,15 +1786,18 @@ class MedApp(App):
             self.hist_counter.text = f"Ошибка экспорта: {e}"
 
     def show_export_popup(self, filepath):
-        content = BoxLayout(orientation='vertical', padding=dp(12), spacing=dp(12))
+        content = BoxLayout(orientation='vertical', padding=dp(12),
+                            spacing=dp(12))
         content.add_widget(L("[b]Файл сохранён:[/b]", 17, True,
                              size_hint_y=None, height=dp(32)))
         content.add_widget(L(filepath, 13, False, halign='left',
                              size_hint_y=None, height=dp(80)))
         ok_btn = RoundedButton(text="OK", font_size=sp(17), bold=True,
-                               bg_color=C("ACCENT"), size_hint_y=None, height=dp(50))
+                               bg_color=C("ACCENT"), size_hint_y=None,
+                               height=dp(50))
         content.add_widget(ok_btn)
-        popup = styled_popup("Экспорт завершён", content, size_hint=(0.92, 0.45))
+        popup = styled_popup("Экспорт завершён", content,
+                             size_hint=(0.92, 0.45))
         ok_btn.bind(on_press=lambda x: popup.dismiss())
         popup.open()
 
@@ -1666,15 +1812,17 @@ class CrashApp(App):
         self._rect.size = inst.size
 
     def build(self):
-        root = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(10))
+        root = BoxLayout(orientation='vertical', padding=dp(14),
+                         spacing=dp(10))
         with root.canvas.before:
             Color(rgba=(0.07, 0.10, 0.06, 1))
             self._rect = Rectangle()
         root.bind(pos=self._sync_bg, size=self._sync_bg)
 
         title = Label(text="ОШИБКА — пришлите этот текст Алисе:",
-                      font_size=sp(16), color=(1, 1, 1, 1), font_name='Roboto',
-                      halign='center', size_hint_y=None, height=dp(34))
+                      font_size=sp(16), color=(1, 1, 1, 1),
+                      font_name='Roboto', halign='center',
+                      size_hint_y=None, height=dp(34))
         title.bind(size=title.setter('text_size'))
         root.add_widget(title)
 
@@ -1710,7 +1858,8 @@ def _crash_hook(tp, val, tb):
 
 sys.excepthook = _crash_hook
 try:
-    threading.excepthook = lambda a: _crash_hook(a.exc_type, a.exc_value, a.exc_traceback)
+    threading.excepthook = lambda a: _crash_hook(a.exc_type, a.exc_value,
+                                                  a.exc_traceback)
 except Exception:
     pass
 
