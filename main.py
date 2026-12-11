@@ -162,10 +162,8 @@ def center_line_input(inst, *a):
 
 
 def request_android_permissions():
-    """Просим доступ к файлам. Вызывается и при запуске, и при открытии
-    окна восстановления: если окно разрешения пропустить или раньше
-    ответить отказом, «Загрузки» для приложения глухие. Сбой запроса
-    никогда не остаётся безмолвным — выручает кнопка настроек."""
+    """Просим доступ к файлам. Сбой запроса никогда не остаётся
+    безмолвным — выручает кнопка настроек."""
     try:
         from android.permissions import request_permissions, Permission
     except Exception:
@@ -212,8 +210,6 @@ class SpinnerOption(Button):
         super().__init__(**kwargs)
         self.background_normal = ''
         self.background_down = ''
-        # Цвета пунктов выпадающего списка берём из темы: в тёмной теме
-        # плашка тёмная, текст светлый — всегда читаемо.
         self.background_color = C("CARD")
         self.background_disabled_color = C("CARD")
         self.color = C("DARK")
@@ -345,9 +341,6 @@ class SwipeRoot(BoxLayout):
             dx = touch.x - self._sx
             dy = touch.y - self._sy
             self._sx = self._sy = None
-            # Порог: уверенное горизонтальное движение, горизонталь
-            # заметно сильнее вертикали — случайный диагональный шаг
-            # при прокрутке списка не переключит вкладку.
             if abs(dx) >= dp(70) and abs(dx) > abs(dy) * 1.5:
                 self._swipe_cb('right' if dx > 0 else 'left')
         return super().on_touch_up(touch)
@@ -489,7 +482,6 @@ class MedApp(App):
         card.orientation = 'vertical'
         card.padding = dp(14)
         card.spacing = dp(10)
-        # Цвета текста жёстко зафиксированы: заставка не зависит от темы
         t1 = L("[b]MedReminder[/b]", 34, True, SPLASH_TEXT,
                size_hint_y=None, height=dp(50))
         t2 = L("[b]Среди пилюлек[/b]", 20, True, SPLASH_GREEN,
@@ -598,8 +590,6 @@ class MedApp(App):
         filter_row = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(8))
         filter_row.add_widget(L("Лекарство:", 16, True,
                                 size_hint_x=None, width=dp(104)))
-        # Своя кнопка-фильтр с переносом строк: длинные названия
-        # («Витамин кальций Д3 Никомед») не уезжают за экран
         self.hist_filter_btn = TapBox(on_tap=self.pick_history_filter,
                                       orientation='horizontal',
                                       size_hint_y=None, height=dp(48),
@@ -1019,14 +1009,12 @@ class MedApp(App):
             "user_name": self.user_name,
             "meds": self.meds,
         }
-        # Внутренняя копия — всегда (мгновенный откат внутри приложения)
         try:
             with open(self.latest_file, 'w', encoding='utf-8') as f:
                 json.dump(data, f, ensure_ascii=False, indent=1)
         except Exception as e:
             self.set_info.text = f"Не удалось сохранить копию: {e}"
             return
-        # Копия в «Загрузки» — переживает удаление приложения
         filename = f"medreminder_backup_{datetime.now().strftime('%Y-%m-%d')}.json"
         filepath = os.path.join(self.get_backup_dir(), filename)
         try:
@@ -1062,8 +1050,7 @@ class MedApp(App):
     def open_restore_popup(self):
         """Список найденных копий — приложение само сканирует «Загрузки».
         Плюс кнопка разрешений, внутренняя копия и системное окно Android
-        как запас. Любой сбой теперь показывается прямо в окне."""
-        # Просим права ещё раз: без них сканирование «Загрузок» глухое
+        как запас. Любой сбой показывается прямо в окне."""
         request_android_permissions()
         content = BoxLayout(orientation='vertical', padding=dp(12),
                             spacing=dp(10))
@@ -1151,28 +1138,29 @@ class MedApp(App):
 
     def _open_restore_saf(self):
         """Системное окно Android: видит «Загрузки» без разрешений.
-        Пробует два системных действия по очереди. Возвращает пару
-        (True, '') при успехе и (False, текст_ошибки) при сбое —
-        сбой больше никогда не остаётся безмолвным."""
+        Запускаем выборщик НАПРЯМУЮ, без createChooser: связующий мост
+        pyjnius не умеет вызывать этот статический метод (ошибка
+        «No static methods called createChooser»), из-за неё кнопка
+        и была мёртвой. Возвращает пару (True, '') при успехе и
+        (False, текст_ошибки) при сбое."""
         last_err = ""
-        for action_name in ("GET_CONTENT", "OPEN_DOCUMENT"):
+        for action_name in ("OPEN_DOCUMENT", "GET_CONTENT"):
             try:
                 from android import activity as android_activity
                 from jnius import autoclass
                 Intent = autoclass('android.content.Intent')
                 PythonActivity = autoclass('org.kivy.android.PythonActivity')
                 it = Intent()
-                if action_name == "GET_CONTENT":
-                    it.setAction(Intent.ACTION_GET_CONTENT)
-                else:
+                if action_name == "OPEN_DOCUMENT":
                     it.setAction(Intent.ACTION_OPEN_DOCUMENT)
+                else:
+                    it.setAction(Intent.ACTION_GET_CONTENT)
                 it.setType('*/*')
                 it.addCategory(Intent.CATEGORY_OPENABLE)
                 android_activity.bind(on_activity_result=self._on_restore_result)
                 try:
                     PythonActivity.mActivity.startActivityForResult(
-                        Intent.createChooser(it, "Выберите файл копии"),
-                        self.RESTORE_REQUEST)
+                        it, self.RESTORE_REQUEST)
                 except Exception:
                     try:
                         android_activity.unbind(
@@ -1781,7 +1769,6 @@ class MedApp(App):
             taken = self.is_taken(med, d_iso, meal)
             end_fmt = date.fromisoformat(med["end"]).strftime("%d.%m")
 
-            # Без зачёркивания: статус рядом с названием
             if taken:
                 name_text = f"[b]{med['name']}[/b] · принято"
             else:
@@ -1998,7 +1985,6 @@ class MedApp(App):
                         status, status_color = "запланировано", C("MUTED_HEX")
                     else:
                         status, status_color = "пропущено", C("BAD_HEX")
-                    # Статус крупнее и жирнее — читается в обеих темах
                     card.add_widget(wrap_label(
                         f"{m['name']} — {meal}: [b][color={status_color}]{status}[/color][/b]",
                         16, markup=True))
