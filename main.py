@@ -1,677 +1,3 @@
-from kivy.app import App
-from kivy.metrics import dp, sp
-from kivy.properties import ListProperty
-from kivy.clock import Clock
-from kivy.core.window import Window
-from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.button import Button
-from kivy.uix.label import Label
-from kivy.uix.textinput import TextInput
-from kivy.uix.spinner import Spinner
-from kivy.uix.scrollview import ScrollView
-from kivy.uix.gridlayout import GridLayout
-from kivy.uix.popup import Popup
-from kivy.uix.floatlayout import FloatLayout
-from kivy.uix.image import Image as KivyImage
-from kivy.uix.filechooser import FileChooserIconView
-from kivy.graphics import Color, Rectangle, RoundedRectangle, Ellipse, Line
-from datetime import date, timedelta, datetime
-import json
-import os
-import sys
-import math
-import traceback
-import threading
-
-try:
-    Window.softinput_mode = 'below_target'
-except Exception:
-    pass
-
-DAYS_RU = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
-DAYS_FULL_RU = ["Понедельник", "Вторник", "Среда", "Четверг",
-                "Пятница", "Суббота", "Воскресенье"]
-MED_TIMES = ("Завтрак", "Обед", "Ужин")
-
-_FONT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "font.ttf")
-FONT = _FONT_PATH if os.path.exists(_FONT_PATH) else "Roboto"
-
-TRANSPARENT = (1, 1, 1, 0)
-
-# ---------- Палитры тем ----------
-THEMES = {
-    "light": {
-        "ACCENT": (0.33, 0.60, 0.20, 1),
-        "GREEN": (0.20, 0.46, 0.18, 1),
-        "LIGHT": (0.85, 0.92, 0.78, 1),
-        "MID": (0.58, 0.75, 0.44, 1),
-        "DARK": (0.13, 0.20, 0.10, 1),
-        "WHITE": (1, 1, 1, 1),
-        "PALE_MINT": (0.74, 0.87, 0.58, 1),
-        "PALE_GREEN": (0.52, 0.74, 0.34, 1),
-        "BRICK": (0.58, 0.27, 0.21, 1),
-        "BG": (0.93, 0.96, 0.89, 1),
-        "CARD": (1, 1, 1, 1),
-        "CARD_TAKEN": (0.90, 0.96, 0.86, 1),
-        "NOTE": (0.30, 0.40, 0.24, 1),
-        "MUTED": (0.42, 0.50, 0.36, 1),
-        "MUTED_HEX": "#6b805c",
-        "INPUT_BG": (1, 1, 1, 1),
-        "HINT": (0.55, 0.58, 0.52, 1),
-        "OK_HEX": "#1b6b2f",
-        "BAD_HEX": "#c62828",
-    },
-    "dark": {
-        "ACCENT": (0.42, 0.68, 0.28, 1),
-        "GREEN": (0.30, 0.55, 0.22, 1),
-        "LIGHT": (0.26, 0.32, 0.25, 1),
-        "MID": (0.36, 0.46, 0.33, 1),
-        "DARK": (0.87, 0.91, 0.84, 1),
-        "WHITE": (1, 1, 1, 1),
-        "PALE_MINT": (0.30, 0.42, 0.26, 1),
-        "PALE_GREEN": (0.34, 0.50, 0.26, 1),
-        "BRICK": (0.72, 0.36, 0.28, 1),
-        "BG": (0.10, 0.14, 0.11, 1),
-        "CARD": (0.18, 0.23, 0.19, 1),
-        "CARD_TAKEN": (0.14, 0.28, 0.17, 1),
-        "NOTE": (0.68, 0.76, 0.62, 1),
-        "MUTED": (0.60, 0.66, 0.56, 1),
-        "MUTED_HEX": "#99a88f",
-        "INPUT_BG": (0.22, 0.28, 0.22, 1),
-        "HINT": (0.55, 0.60, 0.53, 1),
-        "OK_HEX": "#8fd98f",
-        "BAD_HEX": "#ff8f7a",
-    },
-}
-
-theme_mode = "light"
-
-# Заставка: фиксированные цвета, независимые от темы
-SPLASH_CARD = (1, 1, 1, 1)
-SPLASH_TEXT = (0.13, 0.20, 0.10, 1)
-SPLASH_GREEN = (0.20, 0.46, 0.18, 1)
-
-
-def C(name):
-    """Цвет из текущей темы."""
-    return THEMES[theme_mode][name]
-
-
-def styled_popup(title, content, size_hint=(0.95, 0.9)):
-    p = Popup(title=title, content=content, size_hint=size_hint,
-              auto_dismiss=False, title_size=sp(22),
-              title_color=C("DARK"), title_font=FONT, title_align='center',
-              separator_color=C("ACCENT"), background_color=C("BG"))
-    try:
-        p.background = ''
-    except Exception:
-        pass
-    return p
-
-
-def styled_input(hint="", height=None, font_size=sp(17), multiline=False, text=""):
-    ti = TextInput(hint_text=hint, size_hint_y=None, height=height,
-                   font_size=font_size, font_name=FONT, multiline=multiline,
-                   text=text, background_normal='', background_active='',
-                   background_color=C("INPUT_BG"),
-                   foreground_color=C("DARK"),
-                   hint_text_color=C("HINT"),
-                   cursor_color=C("DARK"),
-                   padding=[dp(12), dp(15), dp(12), 0])
-    return ti
-
-
-def scroll_content(inner):
-    inner.size_hint_y = None
-    inner.bind(minimum_height=inner.setter('height'))
-    sv = ScrollView(bar_width=0)
-    sv.add_widget(inner)
-    return sv
-
-
-def wrap_label(text, size, color=None, markup=False):
-    """Многострочная надпись с переносом по словам: высота
-    подстраивается под фактический размер текста."""
-    if color is None:
-        color = C("DARK")
-    lbl = Label(text=text, font_size=sp(size), color=color, font_name=FONT,
-                halign='left', valign='top', size_hint_y=None, markup=markup)
-    lbl.bind(width=lambda inst, w: setattr(inst, 'text_size', (w, None)))
-    lbl.bind(texture_size=lambda inst, ts: setattr(inst, 'height',
-                                                   max(dp(20), ts[1])))
-    return lbl
-
-
-def plain_label(text, size, color=(1, 1, 1, 1)):
-    lbl = Label(text=text, font_size=sp(size), color=color,
-                font_name='Roboto', halign='left', valign='top',
-                size_hint_y=None)
-    lbl.bind(width=lambda inst, w: setattr(inst, 'text_size', (w, None)))
-    lbl.bind(texture_size=lambda inst, ts: setattr(inst, 'height',
-                                                   max(dp(20), ts[1])))
-    return lbl
-
-
-def center_line_input(inst, *a):
-    """Держит одиночную строку TextInput по вертикальному центру поля."""
-    try:
-        lh = inst.line_height or dp(20)
-        pad = max(0, (inst.height - lh) / 2.0)
-        inst.padding = [0, pad, 0, pad]
-    except Exception:
-        pass
-
-
-def request_android_permissions():
-    try:
-        from android.permissions import request_permissions, Permission
-        request_permissions([Permission.WRITE_EXTERNAL_STORAGE,
-                             Permission.READ_EXTERNAL_STORAGE])
-    except Exception:
-        pass
-
-
-def show_error_dialog(tb_text):
-    app = None
-    try:
-        app = App.get_running_app()
-    except Exception:
-        app = None
-    if app is not None and hasattr(app, "show_runtime_error"):
-        try:
-            app.show_runtime_error(tb_text)
-            return
-        except Exception:
-            pass
-    try:
-        path = app.user_data_dir if app is not None else os.getcwd()
-        with open(os.path.join(path, "error_log.txt"), "w",
-                  encoding="utf-8") as f:
-            f.write(tb_text)
-    except Exception:
-        pass
-
-
-def safe_call(fn, *args, **kw):
-    try:
-        return fn(*args, **kw)
-    except Exception:
-        import traceback
-        show_error_dialog(traceback.format_exc())
-
-
-class SpinnerOption(Button):
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.background_normal = ''
-        self.background_down = ''
-        # Цвета пунктов выпадающего списка берём из темы: в тёмной теме
-        # плашка тёмная, текст светлый — всегда читаемо.
-        self.background_color = C("CARD")
-        self.background_disabled_color = C("CARD")
-        self.color = C("DARK")
-        self.font_name = FONT
-        self.font_size = sp(16)
-        self.height = dp(48)
-
-
-class ThemeToggle(Button):
-    def __init__(self, on_toggle=None, **kw):
-        super().__init__(**kwargs) if False else super().__init__(**kw)
-        self.background_normal = ''
-        self.background_down = ''
-        self.background_color = TRANSPARENT
-        self.background_disabled_color = TRANSPARENT
-        self._on_toggle = on_toggle
-        self.bind(pos=self.redraw, size=self.redraw)
-        self.redraw()
-
-    def redraw(self, *a):
-        self.canvas.clear()
-        if not self.width or not self.height:
-            return
-        cx, cy = self.center_x, self.center_y
-        with self.canvas:
-            if theme_mode == "light":
-                r = min(self.width, self.height) * 0.30
-                Color(0.34, 0.40, 0.50, 1)
-                Ellipse(pos=(cx - r, cy - r), size=(2 * r, 2 * r))
-                cut = r * 0.82
-                ox = cx + r * 0.45
-                oy = cy + r * 0.42
-                Color(*C("BG"))
-                Ellipse(pos=(ox - cut, oy - cut), size=(2 * cut, 2 * cut))
-            else:
-                r = min(self.width, self.height) * 0.24
-                Color(1.0, 0.78, 0.25, 1)
-                Ellipse(pos=(cx - r, cy - r), size=(2 * r, 2 * r))
-                for i in range(8):
-                    ang = i * math.pi / 4.0
-                    x1 = cx + (r + dp(2)) * math.cos(ang)
-                    y1 = cy + (r + dp(2)) * math.sin(ang)
-                    x2 = cx + (r + dp(7)) * math.cos(ang)
-                    y2 = cy + (r + dp(7)) * math.sin(ang)
-                    Line(points=[x1, y1, x2, y2], width=dp(1.5))
-
-    def on_press(self, *a):
-        if self._on_toggle:
-            safe_call(self._on_toggle)
-
-
-class RoundedButton(Button):
-    bg_color = ListProperty(C("ACCENT"))
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.background_normal = ''
-        self.background_down = ''
-        self.background_color = TRANSPARENT
-        self.background_disabled_color = TRANSPARENT
-        self.font_name = FONT
-        if 'font_size' not in kwargs:
-            self.font_size = sp(16)
-        if 'color' not in kwargs:
-            self.color = C("WHITE")
-        with self.canvas.before:
-            self._col = Color(rgba=self.bg_color)
-            self._rrect = RoundedRectangle(radius=[dp(16)])
-        self.bind(pos=self._sync, size=self._sync, bg_color=self._sync_color)
-
-    def _sync(self, *a):
-        self._rrect.pos = self.pos
-        self._rrect.size = self.size
-
-    def _sync_color(self, *a):
-        self._col.rgba = self.bg_color
-
-
-class RoundedBox(BoxLayout):
-    bg_color = ListProperty(C("CARD"))
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        with self.canvas.before:
-            self._col = Color(rgba=self.bg_color)
-            self._rrect = RoundedRectangle(radius=[dp(18)])
-        self.bind(pos=self._sync, size=self._sync, bg_color=self._sync_color)
-
-    def _sync(self, *a):
-        self._rrect.pos = self.pos
-        self._rrect.size = self.size
-
-    def _sync_color(self, *a):
-        self._col.rgba = self.bg_color
-
-
-class SwipeRoot(BoxLayout):
-    """Главный контейнер со свайпами: горизонтальный свайп
-    переключает вкладки, вертикальный остаётся прокрутке списка."""
-
-    def __init__(self, on_swipe=None, **kw):
-        super().__init__(**kw)
-        self._swipe_cb = on_swipe
-        self._sx = None
-        self._sy = None
-
-    def on_touch_down(self, touch):
-        self._sx = touch.x
-        self._sy = touch.y
-        return super().on_touch_down(touch)
-
-    def on_touch_up(self, touch):
-        if self._swipe_cb and self._sx is not None:
-            dx = touch.x - self._sx
-            dy = touch.y - self._sy
-            self._sx = self._sy = None
-            # Порог: уверенное горизонтальное движение, горизонталь
-            # заметно сильнее вертикали — случайный диагональный шаг
-            # при прокрутке списка не переключит вкладку.
-            if abs(dx) >= dp(70) and abs(dx) > abs(dy) * 1.5:
-                self._swipe_cb('right' if dx > 0 else 'left')
-        return super().on_touch_up(touch)
-
-
-def L(text="", size=16, bold=False, color=None, halign="center", **kw):
-    if color is None:
-        color = C("DARK")
-    lbl = Label(text=text, font_size=sp(size), bold=bold, color=color,
-                font_name=FONT, halign=halign, valign="middle",
-                markup=True, **kw)
-    lbl.bind(size=lbl.setter('text_size'))
-    return lbl
-
-
-class MedApp(App):
-    RESTORE_REQUEST = 9101
-
-    def build(self):
-        self.title = "MedReminder"
-        global theme_mode
-        os.makedirs(self.user_data_dir, exist_ok=True)
-        self.data_file = os.path.join(self.user_data_dir, "meds_data.json")
-        self.safety_file = os.path.join(self.user_data_dir,
-                                        "meds_data_backup_before_restore.json")
-        self.latest_file = os.path.join(self.user_data_dir,
-                                        "medreminder_backup_latest.json")
-        self.name_file = os.path.join(self.user_data_dir, "user_name.json")
-        self.theme_file = os.path.join(self.user_data_dir, "theme.json")
-
-        self.theme_mode = self.load_theme()
-        theme_mode = self.theme_mode
-
-        request_android_permissions()
-
-        self.meds = self.load_data()
-        self.user_name = self.load_name()
-        self.selected_date = date.today()
-        self.history_filter = "Все лекарства"
-        self.meal_filter = "Все"
-        self.week_start = self.selected_date - timedelta(
-            days=self.selected_date.weekday())
-
-        self.main_root = self.build_main_ui()
-        splash = self.build_splash()
-        Clock.schedule_once(self._show_main_safe, 3.0)
-        return splash
-
-    def _show_main_safe(self, *a):
-        safe_call(self.show_main)
-
-    # ---------- Тема ----------
-    def load_theme(self):
-        if os.path.exists(self.theme_file):
-            try:
-                with open(self.theme_file, 'r', encoding='utf-8') as f:
-                    t = json.load(f).get("theme", "light")
-                if t in THEMES:
-                    return t
-            except Exception:
-                pass
-        return "light"
-
-    def toggle_theme(self):
-        global theme_mode
-        self.theme_mode = 'dark' if self.theme_mode == 'light' else 'light'
-        theme_mode = self.theme_mode
-        try:
-            with open(self.theme_file, 'w', encoding='utf-8') as f:
-                json.dump({"theme": self.theme_mode}, f)
-        except Exception:
-            pass
-        prev_tab = getattr(self, "current_tab", "calendar")
-        prev_expanded = getattr(self, "week_expanded", False)
-        self.main_root = self.build_main_ui()
-        self.week_expanded = prev_expanded
-        self.set_week_mode()
-        self.switch_tab(prev_tab)
-        self.root.clear_widgets()
-        self.root.add_widget(self.main_root)
-        self.list_title.text = "Тема переключена"
-
-    # ---------- Диагностика ошибок ----------
-    def show_runtime_error(self, tb_text):
-        try:
-            last = tb_text.strip().splitlines()[-1] if tb_text.strip() else "неизвестная ошибка"
-            if hasattr(self, "list_title"):
-                self.list_title.text = "ОШИБКА: " + last[:80]
-        except Exception:
-            pass
-        try:
-            with open(os.path.join(self.user_data_dir, "error_log.txt"),
-                      "w", encoding="utf-8") as f:
-                f.write(tb_text)
-        except Exception:
-            pass
-        try:
-            lay = GridLayout(cols=1, size_hint_y=None)
-            lay.bind(minimum_height=lay.setter('height'))
-            lay.add_widget(plain_label(tb_text, 12, (1, 1, 1, 1)))
-            sv = ScrollView(bar_width=dp(6))
-            sv.add_widget(lay)
-            p = Popup(title="Ошибка в приложении", content=sv,
-                      size_hint=(0.97, 0.9), auto_dismiss=True,
-                      title_size=sp(16), title_color=(1, 1, 1, 1),
-                      title_font='Roboto',
-                      background_color=(0.07, 0.10, 0.06, 1))
-            try:
-                p.background = ''
-            except Exception:
-                pass
-            p.open()
-        except Exception:
-            pass
-
-    # ---------- Заставка ----------
-    def build_splash(self):
-        lay = FloatLayout()
-        with lay.canvas.before:
-            lay._bg_col = Color(rgba=(0.93, 0.96, 0.89, 1))
-            lay._bg_rect = Rectangle()
-
-        def sync_bg(inst, *a):
-            lay._bg_rect.pos = inst.pos
-            lay._bg_rect.size = inst.size
-        lay.bind(pos=sync_bg, size=sync_bg)
-
-        splash_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                   "splash.png")
-        if os.path.exists(splash_path):
-            img = KivyImage(source=splash_path, allow_stretch=True,
-                            keep_ratio=True)
-            img.size_hint = (1, 1)
-            lay.add_widget(img)
-
-        card = RoundedBox(size_hint=(0.9, None), height=dp(190),
-                          pos_hint={'center_x': 0.5, 'center_y': 0.55})
-        card.bg_color = SPLASH_CARD
-        card.orientation = 'vertical'
-        card.padding = dp(14)
-        card.spacing = dp(10)
-        # Цвета текста жёстко зафиксированы: заставка не зависит от темы
-        t1 = L("[b]MedReminder[/b]", 34, True, SPLASH_TEXT,
-               size_hint_y=None, height=dp(50))
-        t2 = L("[b]Среди пилюлек[/b]", 20, True, SPLASH_GREEN,
-               size_hint_y=None, height=dp(30))
-        t3 = L("[b]Сделал: artemkann112[/b]", 17, True, SPLASH_TEXT,
-               size_hint_y=None, height=dp(28))
-        card.add_widget(t1)
-        card.add_widget(t2)
-        card.add_widget(t3)
-        lay.add_widget(card)
-        return lay
-
-    def show_main(self, *a):
-        self.root.clear_widgets()
-        self.root.add_widget(self.main_root)
-        if not self.user_name:
-            self.ask_name()
-
-    # ---------- Главный экран ----------
-    def build_main_ui(self):
-        root = SwipeRoot(on_swipe=self.on_swipe_tabs, orientation='vertical',
-                         padding=dp(10), spacing=dp(6))
-        with root.canvas.before:
-            self._bg_col = Color(rgba=C("BG"))
-            self._bg_rect = Rectangle()
-        root.bind(pos=self._sync_bg, size=self._sync_bg)
-
-        greet_row = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(8))
-        back_btn = RoundedButton(text="←", font_size=sp(24), bold=True,
-                                 bg_color=C("LIGHT"), color=C("DARK"),
-                                 size_hint=(None, 1), width=dp(48))
-        back_btn.bind(on_press=lambda x: safe_call(self.switch_tab, "calendar"))
-        self.greeting_label = L(
-            f"Здравствуйте, {self.user_name}!" if self.user_name else "",
-            17, True)
-        toggle_btn = ThemeToggle(on_toggle=self.toggle_theme,
-                                 size_hint=(None, 1), width=dp(48))
-        greet_row.add_widget(back_btn)
-        greet_row.add_widget(self.greeting_label)
-        greet_row.add_widget(toggle_btn)
-        root.add_widget(greet_row)
-
-        tabs = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(6))
-        self.tab_cal_btn = RoundedButton(text="Календарь", font_size=sp(15),
-                                         bold=True, bg_color=C("ACCENT"))
-        self.tab_hist_btn = RoundedButton(text="История", font_size=sp(15),
-                                          bold=True, bg_color=C("LIGHT"),
-                                          color=C("DARK"))
-        self.tab_set_btn = RoundedButton(text="Настройки", font_size=sp(15),
-                                         bold=True, bg_color=C("LIGHT"),
-                                         color=C("DARK"))
-        self.tab_cal_btn.bind(on_press=lambda x: safe_call(self.switch_tab,
-                                                           "calendar"))
-        self.tab_hist_btn.bind(on_press=lambda x: safe_call(self.switch_tab,
-                                                            "history"))
-        self.tab_set_btn.bind(on_press=lambda x: safe_call(self.switch_tab,
-                                                           "settings"))
-        tabs.add_widget(self.tab_cal_btn)
-        tabs.add_widget(self.tab_hist_btn)
-        tabs.add_widget(self.tab_set_btn)
-        root.add_widget(tabs)
-
-        self.content = BoxLayout(orientation='vertical')
-        root.add_widget(self.content)
-
-        # ===== КАЛЕНДАРЬ (свёрнутая неделя) =====
-        self.cal_view = BoxLayout(orientation='vertical', spacing=dp(6))
-
-        self.week_area = BoxLayout(orientation='vertical', size_hint_y=None,
-                                   height=dp(44), spacing=dp(4))
-        self.cal_view.add_widget(self.week_area)
-        self.week_expanded = False
-
-        meals_filter_row = BoxLayout(size_hint_y=None, height=dp(38),
-                                     spacing=dp(5))
-        self.meal_filter_btns = {}
-        for label in ("Все", "Завтрак", "Обед", "Ужин"):
-            b = RoundedButton(text=label, font_size=sp(13), bold=True,
-                              bg_color=C("ACCENT") if label == "Все" else C("LIGHT"),
-                              color=C("WHITE") if label == "Все" else C("DARK"))
-            b.bind(on_press=lambda x, m=label: safe_call(self.set_meal_filter, m))
-            self.meal_filter_btns[label] = b
-            meals_filter_row.add_widget(b)
-        self.cal_view.add_widget(meals_filter_row)
-
-        self.list_title = L("", 15, True, size_hint_y=None, height=dp(26),
-                            halign='left')
-        self.cal_view.add_widget(self.list_title)
-
-        self.scroll = ScrollView()
-        self.list_layout = GridLayout(cols=1, spacing=dp(6), size_hint_y=None)
-        self.list_layout.bind(minimum_height=self.list_layout.setter('height'))
-        self.scroll.add_widget(self.list_layout)
-        self.cal_view.add_widget(self.scroll)
-
-        action_row = BoxLayout(size_hint_y=None, height=dp(56), spacing=dp(8))
-        add_btn = RoundedButton(text="+ Добавить лекарство",
-                                font_size=sp(16), bold=True, bg_color=C("GREEN"))
-        add_btn.bind(on_press=lambda x: safe_call(self.open_add_popup))
-        action_row.add_widget(add_btn)
-        self.cal_view.add_widget(action_row)
-
-        # ===== ИСТОРИЯ =====
-        self.hist_view = BoxLayout(orientation='vertical', spacing=dp(8))
-
-        filter_row = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(8))
-        filter_row.add_widget(L("Лекарство:", 16, True,
-                                size_hint_x=None, width=dp(104)))
-        self.hist_filter_spinner = self.make_spinner("Все лекарства")
-        self.hist_filter_spinner.bind(text=self.on_filter_change)
-        filter_row.add_widget(self.hist_filter_spinner)
-        self.hist_view.add_widget(filter_row)
-
-        self.hist_counter = L("", 16, True, size_hint_y=None, height=dp(28))
-        self.hist_view.add_widget(self.hist_counter)
-
-        export_btn = RoundedButton(text="Экспорт в файл", font_size=sp(16),
-                                   bold=True, bg_color=C("ACCENT"),
-                                   size_hint_y=None, height=dp(50))
-        export_btn.bind(on_press=lambda x: safe_call(self.export_history))
-        self.hist_view.add_widget(export_btn)
-
-        self.hist_scroll = ScrollView()
-        self.hist_layout = GridLayout(cols=1, spacing=dp(8), size_hint_y=None)
-        self.hist_layout.bind(minimum_height=self.hist_layout.setter('height'))
-        self.hist_scroll.add_widget(self.hist_layout)
-        self.hist_view.add_widget(self.hist_scroll)
-
-        # ===== НАСТРОЙКИ =====
-        self.set_view = BoxLayout(orientation='vertical', spacing=dp(10))
-
-        inner = GridLayout(cols=1, spacing=dp(12), size_hint_y=None,
-                           padding=[0, dp(4), 0, dp(4)])
-        inner.bind(minimum_height=inner.setter('height'))
-
-        inner.add_widget(L("[b]Ваше имя[/b]", 17, True,
-                           size_hint_y=None, height=dp(28)))
-        self.name_input = styled_input("Имя для приветствия", height=dp(56),
-                                       font_size=sp(17), text=self.user_name)
-        inner.add_widget(self.name_input)
-        save_name_btn = RoundedButton(text="Сохранить имя", font_size=sp(16),
-                                      bold=True, bg_color=C("ACCENT"),
-                                      size_hint_y=None, height=dp(52))
-        save_name_btn.bind(on_press=lambda x: safe_call(
-            self.save_name_from_settings))
-        inner.add_widget(save_name_btn)
-
-        inner.add_widget(L("[b]Резервная копия[/b]", 17, True,
-                           size_hint_y=None, height=dp(28)))
-        backup_btn = RoundedButton(text="Сделать резервную копию",
-                                   font_size=sp(16), bold=True,
-                                   bg_color=C("GREEN"),
-                                   size_hint_y=None, height=dp(52))
-        backup_btn.bind(on_press=lambda x: safe_call(self.make_backup))
-        inner.add_widget(backup_btn)
-        restore_btn = RoundedButton(text="Восстановить из копии",
-                                    font_size=sp(16), bold=True,
-                                    bg_color=C("MID"), color=C("DARK"),
-                                    size_hint_y=None, height=dp(52))
-        restore_btn.bind(on_press=lambda x: safe_call(self.open_restore_popup))
-        inner.add_widget(restore_btn)
-        restore_internal_btn = RoundedButton(text="Восстановить внутреннюю копию",
-                                             font_size=sp(15), bold=True,
-                                             bg_color=C("LIGHT"),
-                                             color=C("DARK"),
-                                             size_hint_y=None,
-                                             height=dp(46))
-        restore_internal_btn.bind(on_press=lambda x: safe_call(
-            self.restore_internal))
-        inner.add_widget(restore_internal_btn)
-
-        self.set_info = L("", 15, False, C("MUTED"))
-        inner.add_widget(self.set_info)
-
-        help_text = wrap_label(
-            "Копия сохраняется в «Загрузки» (переживает удаление приложения) "
-            "и во внутреннюю папку приложения. Восстановить можно через "
-            "системное окно Android или кнопкой внутренней копии. Внутренняя "
-            "копия стирается при удалении приложения — для переезда на новый "
-            "телефон храните копию из «Загрузок».", 14, C("MUTED"))
-        inner.add_widget(help_text)
-
-        self.set_view.add_widget(scroll_content(inner))
-
-        self.current_tab = "calendar"
-        self.content.add_widget(self.cal_view)
-
-        self.set_week_mode(False)
-        self.refresh_list()
-        self.update_filter_values()
-        return root
-
-    def make_spinner(self, text):
-        sp_ = Spinner(text=text, font_size=sp(15), font_name=FONT,
-                      background_normal='', background_down='',
-                      background_color=C("LIGHT"), color=C("DARK"),
-                      option_cls=SpinnerOption)
-        return sp_
-
-    def _sync_bg(self, inst, *a):
-        self._bg_rect.pos = inst.pos
-        self._bg_rect.size = inst.size
-
-    # ---------- Свайпы между вкладками ----------
     def on_swipe_tabs(self, direction):
         order = ["calendar", "history", "settings"]
         idx = order.index(self.current_tab)
@@ -945,6 +271,40 @@ class MedApp(App):
             pass
         return self.user_data_dir
 
+    # ---------- Поиск копий ----------
+    def find_backups(self):
+        """Прямое сканирование «Загрузок» — без выборщика файлов,
+        который не показывает чужие файлы."""
+        result = []
+        candidates = []
+        try:
+            candidates.append(self.get_backup_dir())
+        except Exception:
+            pass
+        candidates += ["/storage/emulated/0/Download", "/sdcard/Download"]
+        seen = set()
+        for dpath in candidates:
+            if not dpath or dpath in seen:
+                continue
+            seen.add(dpath)
+            if not os.path.isdir(dpath):
+                continue
+            try:
+                for fn in os.listdir(dpath):
+                    if fn.startswith("medreminder_backup") and fn.endswith(".json"):
+                        full = os.path.join(dpath, fn)
+                        try:
+                            st = os.stat(full)
+                            result.append({"path": full, "name": fn,
+                                           "mtime": st.st_mtime,
+                                           "size": st.st_size})
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+        result.sort(key=lambda x: -x["mtime"])
+        return result
+
     # ---------- Резервная копия ----------
     def make_backup(self):
         data = {
@@ -995,9 +355,73 @@ class MedApp(App):
 
     # ---------- Восстановление из копии ----------
     def open_restore_popup(self):
-        if self._open_restore_saf():
-            return
-        self._open_restore_fallback()
+        """Список найденных копий — приложение само сканирует «Загрузки».
+        Плюс внутренняя копия и системное окно Android как запас."""
+        content = BoxLayout(orientation='vertical', padding=dp(12),
+                            spacing=dp(10))
+        popup = styled_popup("Восстановление из копии", content,
+                             size_hint=(0.95, 0.85))
+
+        content.add_widget(L("[b]Найденные копии в «Загрузках»[/b]", 16, True,
+                             size_hint_y=None, height=dp(26)))
+        found = self.find_backups()
+        if found:
+            for item in found[:5]:
+                try:
+                    dt = datetime.fromtimestamp(item["mtime"]).strftime('%d.%m %H:%M')
+                except Exception:
+                    dt = ""
+                kb = max(1, item["size"] // 1024)
+                txt = f"{item['name']}\n{dt} · {kb} КБ"
+                b = RoundedButton(text=txt, font_size=sp(14), bold=True,
+                                  bg_color=C("ACCENT"), size_hint_y=None,
+                                  height=dp(64))
+
+                def pick(x, f=item["path"]):
+                    popup.dismiss()
+                    safe_call(self.confirm_restore, f)
+
+                b.bind(on_press=pick)
+                content.add_widget(b)
+        else:
+            content.add_widget(wrap_label(
+                "Копий в «Загрузках» не нашлось. Если копия точно была — "
+                "откройте её системным окном Android ниже.", 14, C("MUTED")))
+
+        if os.path.exists(self.latest_file):
+            b2 = RoundedButton(text="Внутренняя копия этой установки",
+                               font_size=sp(14), bold=True,
+                               bg_color=C("GREEN"), size_hint_y=None,
+                               height=dp(52))
+            b2.bind(on_press=lambda x: (popup.dismiss(),
+                                        safe_call(self.restore_internal)))
+            content.add_widget(b2)
+        else:
+            content.add_widget(L("Внутренняя копия ещё не создавалась", 13,
+                                 False, C("MUTED"), size_hint_y=None,
+                                 height=dp(22)))
+
+        saf_btn = RoundedButton(text="Открыть системное окно Android",
+                                font_size=sp(14), bold=True,
+                                bg_color=C("MID"), color=C("DARK"),
+                                size_hint_y=None, height=dp(52))
+
+        def try_saf(x):
+            if self._open_restore_saf():
+                popup.dismiss()
+            else:
+                self.set_info.text = ("Системное окно недоступно — "
+                                      "используйте найденные копии выше")
+
+        saf_btn.bind(on_press=try_saf)
+        content.add_widget(saf_btn)
+
+        cancel_btn = RoundedButton(text="Отмена", font_size=sp(15), bold=True,
+                                   bg_color=C("LIGHT"), color=C("DARK"),
+                                   size_hint_y=None, height=dp(48))
+        cancel_btn.bind(on_press=lambda x: popup.dismiss())
+        content.add_widget(cancel_btn)
+        popup.open()
 
     def _open_restore_saf(self):
         """Системное окно Android: видит «Загрузки» без разрешений.
@@ -1023,7 +447,8 @@ class MedApp(App):
                 except Exception:
                     pass
                 raise
-            self.set_info.text = "Выберите файл копии в открывшемся окне Android"
+            self.set_info.text = ("Выберите файл копии в открывшемся "
+                                  "системном окне Android")
             return True
         except Exception:
             return False
@@ -1060,47 +485,6 @@ class MedApp(App):
         except Exception:
             self.set_info.text = ("Не удалось прочитать файл "
                                   "или это не копия MedReminder")
-
-    def _open_restore_fallback(self):
-        """Запасной путь (компьютер или если SAF недоступен)."""
-        content = BoxLayout(orientation='vertical', padding=dp(8),
-                            spacing=dp(8))
-        try:
-            start_path = self.get_backup_dir()
-            if not os.path.isdir(start_path):
-                start_path = os.path.expanduser('~')
-        except Exception:
-            start_path = os.path.expanduser('~')
-        chooser = FileChooserIconView(path=start_path, filters=['*.json'])
-        content.add_widget(chooser)
-        pick_btn = RoundedButton(text="Выбрать этот файл", font_size=sp(16),
-                                 bold=True, bg_color=C("ACCENT"),
-                                 size_hint_y=None, height=dp(52),
-                                 disabled=True)
-        content.add_widget(pick_btn)
-        cancel_btn = RoundedButton(text="Отмена", font_size=sp(16), bold=True,
-                                   bg_color=C("LIGHT"), color=C("DARK"),
-                                   size_hint_y=None, height=dp(48))
-        content.add_widget(cancel_btn)
-        popup = styled_popup("Выберите файл копии", content,
-                             size_hint=(0.97, 0.92))
-
-        def on_selection_change(fc, *a):
-            pick_btn.disabled = not bool(fc.selection)
-
-        def on_pick(instance):
-            if not chooser.selection:
-                return
-            popup.dismiss()
-            safe_call(self.confirm_restore, chooser.selection[0])
-
-        def on_cancel(instance):
-            popup.dismiss()
-
-        chooser.bind(selection=on_selection_change)
-        pick_btn.bind(on_press=on_pick)
-        cancel_btn.bind(on_press=on_cancel)
-        popup.open()
 
     def restore_internal(self):
         """Мгновенный откат на внутреннюю копию текущей установки."""
@@ -1218,6 +602,39 @@ class MedApp(App):
 
         ti.bind(text=_no_newline)
         return ti
+
+    # ---------- Выбор из списка (с переносом строк) ----------
+    def open_option_popup(self, title, options, on_pick):
+        """Тематическое окно со списком вариантов. Каждый пункт —
+        многострочный, длинные названия переносятся."""
+        content = BoxLayout(orientation='vertical', spacing=dp(8),
+                            padding=dp(6))
+        popup = styled_popup(title, scroll_content(content),
+                             size_hint=(0.95, 0.7))
+        for opt in options:
+            box = TapBox(on_tap=lambda o=opt: (popup.dismiss(), on_pick(o)),
+                         orientation='horizontal', size_hint_y=None,
+                         height=dp(64),
+                         padding=[dp(12), dp(8), dp(12), dp(8)])
+            box.bg_color = C("CARD")
+            lbl = wrap_label(opt, 16)
+            lbl.pos_hint = {'center_y': 0.5}
+            box.add_widget(lbl)
+            content.add_widget(box)
+        popup.open()
+
+    def pick_history_filter(self):
+        names = sorted({m["name"] for m in self.meds})
+        self.open_option_popup("Выберите лекарство",
+                               ["Все лекарства"] + names,
+                               self.apply_history_filter)
+
+    def apply_history_filter(self, value):
+        self.history_filter = value
+        if hasattr(self, "hist_filter_lbl"):
+            self.hist_filter_lbl.text = value
+        if self.current_tab == "history":
+            safe_call(self.build_history)
 
     # ---------- Плашка добавления ----------
     def open_add_popup(self, *a):
@@ -1666,16 +1083,10 @@ class MedApp(App):
     # ---------- Фильтр истории ----------
     def update_filter_values(self):
         names = sorted({m["name"] for m in self.meds})
-        values = ["Все лекарства"] + names
-        self.hist_filter_spinner.values = tuple(values)
-        if self.history_filter not in values:
+        if self.history_filter not in (["Все лекарства"] + names):
             self.history_filter = "Все лекарства"
-            self.hist_filter_spinner.text = "Все лекарства"
-
-    def on_filter_change(self, spinner, text):
-        self.history_filter = text
-        if self.current_tab == "history":
-            safe_call(self.build_history)
+        if hasattr(self, "hist_filter_lbl"):
+            self.hist_filter_lbl.text = self.history_filter
 
     # ---------- История ----------
     def build_history(self):
