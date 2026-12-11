@@ -58,7 +58,7 @@ THEMES = {
         "MUTED_HEX": "#6b805c",
         "INPUT_BG": (1, 1, 1, 1),
         "HINT": (0.55, 0.58, 0.52, 1),
-        "OK_HEX": "#2e7d32",
+        "OK_HEX": "#1b6b2f",
         "BAD_HEX": "#c62828",
     },
     "dark": {
@@ -85,6 +85,11 @@ THEMES = {
 }
 
 theme_mode = "light"
+
+# Заставка: фиксированные цвета, независимые от темы
+SPLASH_CARD = (1, 1, 1, 1)
+SPLASH_TEXT = (0.13, 0.20, 0.10, 1)
+SPLASH_GREEN = (0.20, 0.46, 0.18, 1)
 
 
 def C(name):
@@ -212,7 +217,7 @@ class SpinnerOption(Button):
 
 class ThemeToggle(Button):
     def __init__(self, on_toggle=None, **kw):
-        super().__init__(**kw)
+        super().__init__(**kwargs) if False else super().__init__(**kw)
         self.background_normal = ''
         self.background_down = ''
         self.background_color = TRANSPARENT
@@ -298,6 +303,34 @@ class RoundedBox(BoxLayout):
         self._col.rgba = self.bg_color
 
 
+class SwipeRoot(BoxLayout):
+    """Главный контейнер со свайпами: горизонтальный свайп
+    переключает вкладки, вертикальный остаётся прокрутке списка."""
+
+    def __init__(self, on_swipe=None, **kw):
+        super().__init__(**kw)
+        self._swipe_cb = on_swipe
+        self._sx = None
+        self._sy = None
+
+    def on_touch_down(self, touch):
+        self._sx = touch.x
+        self._sy = touch.y
+        return super().on_touch_down(touch)
+
+    def on_touch_up(self, touch):
+        if self._swipe_cb and self._sx is not None:
+            dx = touch.x - self._sx
+            dy = touch.y - self._sy
+            self._sx = self._sy = None
+            # Порог: уверенное горизонтальное движение, горизонталь
+            # заметно сильнее вертикали — случайный диагональный шаг
+            # при прокрутке списка не переключит вкладку.
+            if abs(dx) >= dp(70) and abs(dx) > abs(dy) * 1.5:
+                self._swipe_cb('right' if dx > 0 else 'left')
+        return super().on_touch_up(touch)
+
+
 def L(text="", size=16, bold=False, color=None, halign="center", **kw):
     if color is None:
         color = C("DARK")
@@ -309,6 +342,8 @@ def L(text="", size=16, bold=False, color=None, halign="center", **kw):
 
 
 class MedApp(App):
+    RESTORE_REQUEST = 9101
+
     def build(self):
         self.title = "MedReminder"
         global theme_mode
@@ -316,6 +351,8 @@ class MedApp(App):
         self.data_file = os.path.join(self.user_data_dir, "meds_data.json")
         self.safety_file = os.path.join(self.user_data_dir,
                                         "meds_data_backup_before_restore.json")
+        self.latest_file = os.path.join(self.user_data_dir,
+                                        "medreminder_backup_latest.json")
         self.name_file = os.path.join(self.user_data_dir, "user_name.json")
         self.theme_file = os.path.join(self.user_data_dir, "theme.json")
 
@@ -408,7 +445,7 @@ class MedApp(App):
     def build_splash(self):
         lay = FloatLayout()
         with lay.canvas.before:
-            lay._bg_col = Color(rgba=C("BG"))
+            lay._bg_col = Color(rgba=(0.93, 0.96, 0.89, 1))
             lay._bg_rect = Rectangle()
 
         def sync_bg(inst, *a):
@@ -426,13 +463,16 @@ class MedApp(App):
 
         card = RoundedBox(size_hint=(0.9, None), height=dp(190),
                           pos_hint={'center_x': 0.5, 'center_y': 0.55})
+        card.bg_color = SPLASH_CARD
         card.orientation = 'vertical'
         card.padding = dp(14)
         card.spacing = dp(10)
-        t1 = L("[b]MedReminder[/b]", 34, True, size_hint_y=None, height=dp(50))
-        t2 = L("[b]Среди пилюлек[/b]", 20, True, C("GREEN"),
+        # Цвета текста жёстко зафиксированы: заставка не зависит от темы
+        t1 = L("[b]MedReminder[/b]", 34, True, SPLASH_TEXT,
+               size_hint_y=None, height=dp(50))
+        t2 = L("[b]Среди пилюлек[/b]", 20, True, SPLASH_GREEN,
                size_hint_y=None, height=dp(30))
-        t3 = L("[b]Сделал: artemkann112[/b]", 17, True,
+        t3 = L("[b]Сделал: artemkann112[/b]", 17, True, SPLASH_TEXT,
                size_hint_y=None, height=dp(28))
         card.add_widget(t1)
         card.add_widget(t2)
@@ -448,7 +488,8 @@ class MedApp(App):
 
     # ---------- Главный экран ----------
     def build_main_ui(self):
-        root = BoxLayout(orientation='vertical', padding=dp(10), spacing=dp(6))
+        root = SwipeRoot(on_swipe=self.on_swipe_tabs, orientation='vertical',
+                         padding=dp(10), spacing=dp(6))
         with root.canvas.before:
             self._bg_col = Color(rgba=C("BG"))
             self._bg_rect = Rectangle()
@@ -492,7 +533,7 @@ class MedApp(App):
         self.content = BoxLayout(orientation='vertical')
         root.add_widget(self.content)
 
-        # ===== КАЛЕНДАРЬ (вариант 2: свёрнутая неделя) =====
+        # ===== КАЛЕНДАРЬ (свёрнутая неделя) =====
         self.cal_view = BoxLayout(orientation='vertical', spacing=dp(6))
 
         self.week_area = BoxLayout(orientation='vertical', size_hint_y=None,
@@ -588,15 +629,25 @@ class MedApp(App):
                                     size_hint_y=None, height=dp(52))
         restore_btn.bind(on_press=lambda x: safe_call(self.open_restore_popup))
         inner.add_widget(restore_btn)
+        restore_internal_btn = RoundedButton(text="Восстановить внутреннюю копию",
+                                             font_size=sp(15), bold=True,
+                                             bg_color=C("LIGHT"),
+                                             color=C("DARK"),
+                                             size_hint_y=None,
+                                             height=dp(46))
+        restore_internal_btn.bind(on_press=lambda x: safe_call(
+            self.restore_internal))
+        inner.add_widget(restore_internal_btn)
 
         self.set_info = L("", 15, False, C("MUTED"))
         inner.add_widget(self.set_info)
 
         help_text = wrap_label(
-            "Данные сохраняются автоматически после каждого нажатия. "
-            "Резервная копия нужна для переустановки приложения или "
-            "переезда на новый телефон: сохраните её в «Загрузки», "
-            "а после установки восстановите кнопкой выше.", 14, C("MUTED"))
+            "Копия сохраняется в «Загрузки» (переживает удаление приложения) "
+            "и во внутреннюю папку приложения. Восстановить можно через "
+            "системное окно Android или кнопкой внутренней копии. Внутренняя "
+            "копия стирается при удалении приложения — для переезда на новый "
+            "телефон храните копию из «Загрузок».", 14, C("MUTED"))
         inner.add_widget(help_text)
 
         self.set_view.add_widget(scroll_content(inner))
@@ -619,6 +670,15 @@ class MedApp(App):
     def _sync_bg(self, inst, *a):
         self._bg_rect.pos = inst.pos
         self._bg_rect.size = inst.size
+
+    # ---------- Свайпы между вкладками ----------
+    def on_swipe_tabs(self, direction):
+        order = ["calendar", "history", "settings"]
+        idx = order.index(self.current_tab)
+        if direction == 'left' and idx < len(order) - 1:
+            self.switch_tab(order[idx + 1])
+        elif direction == 'right' and idx > 0:
+            self.switch_tab(order[idx - 1])
 
     # ---------- Имя ----------
     def load_name(self):
@@ -894,6 +954,14 @@ class MedApp(App):
             "user_name": self.user_name,
             "meds": self.meds,
         }
+        # Внутренняя копия — всегда (мгновенный откат внутри приложения)
+        try:
+            with open(self.latest_file, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=1)
+        except Exception as e:
+            self.set_info.text = f"Не удалось сохранить копию: {e}"
+            return
+        # Копия в «Загрузки» — переживает удаление приложения
         filename = f"medreminder_backup_{datetime.now().strftime('%Y-%m-%d')}.json"
         filepath = os.path.join(self.get_backup_dir(), filename)
         try:
@@ -902,7 +970,8 @@ class MedApp(App):
             self.set_info.text = f"Копия сохранена: {filename}"
             self.show_backup_done_popup(filepath)
         except Exception as e:
-            self.set_info.text = f"Не удалось сохранить копию: {e}"
+            self.set_info.text = ("Сохранено во внутренней папке; в «Загрузки» "
+                                  f"записать не удалось: {e}")
 
     def show_backup_done_popup(self, filepath):
         content = BoxLayout(orientation='vertical', padding=dp(12),
@@ -914,7 +983,8 @@ class MedApp(App):
         content.add_widget(wrap_label(
             "Файл лежит в «Загрузках» телефона. Он сохранится даже после "
             "удаления приложения — храните его в облаке или на другом "
-            "телефоне.", 14, C("MUTED")))
+            "телефоне. Дополнительно копия записана во внутреннюю папку "
+            "приложения (для быстрого отката).", 14, C("MUTED")))
         ok_btn = RoundedButton(text="Понятно", font_size=sp(17), bold=True,
                                bg_color=C("ACCENT"), size_hint_y=None,
                                height=dp(50))
@@ -925,11 +995,84 @@ class MedApp(App):
 
     # ---------- Восстановление из копии ----------
     def open_restore_popup(self):
+        if self._open_restore_saf():
+            return
+        self._open_restore_fallback()
+
+    def _open_restore_saf(self):
+        """Системное окно Android: видит «Загрузки» без разрешений.
+        Возвращает True, если удалось запустить."""
+        try:
+            from android import activity as android_activity
+            from jnius import autoclass
+            Intent = autoclass('android.content.Intent')
+            PythonActivity = autoclass('org.kivy.android.PythonActivity')
+            it = Intent()
+            it.setAction(Intent.ACTION_GET_CONTENT)
+            it.setType('*/*')
+            it.addCategory(Intent.CATEGORY_OPENABLE)
+            android_activity.bind(on_activity_result=self._on_restore_result)
+            try:
+                PythonActivity.mActivity.startActivityForResult(
+                    Intent.createChooser(it, "Выберите файл копии"),
+                    self.RESTORE_REQUEST)
+            except Exception:
+                try:
+                    android_activity.unbind(
+                        on_activity_result=self._on_restore_result)
+                except Exception:
+                    pass
+                raise
+            self.set_info.text = "Выберите файл копии в открывшемся окне Android"
+            return True
+        except Exception:
+            return False
+
+    def _read_uri_text(self, uri):
+        from jnius import autoclass
+        PythonActivity = autoclass('org.kivy.android.PythonActivity')
+        Scanner = autoclass('java.util.Scanner')
+        cr = PythonActivity.mActivity.getContentResolver()
+        istream = cr.openInputStream(uri)
+        try:
+            sc = Scanner(istream).useDelimiter("\\A")
+            txt = sc.next() if sc.hasNext() else ""
+        finally:
+            try:
+                istream.close()
+            except Exception:
+                pass
+        return txt
+
+    def _on_restore_result(self, request_code, result_code, data):
+        try:
+            from android import activity as android_activity
+            android_activity.unbind(on_activity_result=self._on_restore_result)
+        except Exception:
+            pass
+        if request_code != self.RESTORE_REQUEST or result_code != -1 or data is None:
+            return
+        try:
+            uri = data.getData()
+            text = self._read_uri_text(uri)
+            raw = json.loads(text)
+            self.confirm_restore_data(raw)
+        except Exception:
+            self.set_info.text = ("Не удалось прочитать файл "
+                                  "или это не копия MedReminder")
+
+    def _open_restore_fallback(self):
+        """Запасной путь (компьютер или если SAF недоступен)."""
         content = BoxLayout(orientation='vertical', padding=dp(8),
                             spacing=dp(8))
-        chooser = FileChooserIconView(path=self.get_backup_dir(),
-                                      filters=['*.json'])
-        content.add_widget(chooser, index=1)
+        try:
+            start_path = self.get_backup_dir()
+            if not os.path.isdir(start_path):
+                start_path = os.path.expanduser('~')
+        except Exception:
+            start_path = os.path.expanduser('~')
+        chooser = FileChooserIconView(path=start_path, filters=['*.json'])
+        content.add_widget(chooser)
         pick_btn = RoundedButton(text="Выбрать этот файл", font_size=sp(16),
                                  bold=True, bg_color=C("ACCENT"),
                                  size_hint_y=None, height=dp(52),
@@ -959,6 +1102,20 @@ class MedApp(App):
         cancel_btn.bind(on_press=on_cancel)
         popup.open()
 
+    def restore_internal(self):
+        """Мгновенный откат на внутреннюю копию текущей установки."""
+        if not os.path.exists(self.latest_file):
+            self.set_info.text = ("Внутренняя копия ещё не создавалась "
+                                  "в этой установке")
+            return
+        try:
+            with open(self.latest_file, 'r', encoding='utf-8') as f:
+                raw = json.load(f)
+        except Exception:
+            self.set_info.text = "Не удалось прочитать внутреннюю копию"
+            return
+        self.confirm_restore_data(raw)
+
     def confirm_restore(self, filepath):
         try:
             with open(filepath, 'r', encoding='utf-8') as f:
@@ -966,7 +1123,9 @@ class MedApp(App):
         except Exception:
             self.set_info.text = "Файл не подходит: не удалось прочитать"
             return
+        self.confirm_restore_data(raw)
 
+    def confirm_restore_data(self, raw):
         if isinstance(raw, dict) and "meds" in raw:
             meds = raw.get("meds")
             created = raw.get("created", "")
@@ -1453,8 +1612,9 @@ class MedApp(App):
             taken = self.is_taken(med, d_iso, meal)
             end_fmt = date.fromisoformat(med["end"]).strftime("%d.%m")
 
+            # Без зачёркивания: статус рядом с названием
             if taken:
-                name_text = f"[s]{med['name']}[/s] — принято"
+                name_text = f"[b]{med['name']}[/b] · принято"
             else:
                 name_text = f"[b]{med['name']}[/b]"
 
@@ -1473,10 +1633,10 @@ class MedApp(App):
                                  height=dp(44), spacing=dp(6))
 
             taken_btn = RoundedButton(
-                text="Снять" if taken else "Выпито",
+                text="Отменить" if taken else "Принято",
                 font_size=sp(13), bold=True,
-                bg_color=C("GREEN") if taken else C("PALE_GREEN"),
-                color=C("WHITE") if taken else C("DARK"))
+                bg_color=C("LIGHT") if taken else C("PALE_GREEN"),
+                color=C("DARK"))
             taken_btn.bind(on_press=lambda x, m=med, mm=meal: safe_call(
                 self.toggle_taken, m, mm))
 
@@ -1593,7 +1753,6 @@ class MedApp(App):
                               height=dp(100), padding=dp(10), spacing=dp(3))
             card.bg_color = C("CARD")
 
-            # Название многострочное: высота карточки подстраивается сама
             card.add_widget(wrap_label(f"[b]{m['name']}[/b]", 16, markup=True))
 
             course = f"Курс: с {start.strftime('%d.%m')} по {end_full.strftime('%d.%m')}"
@@ -1671,16 +1830,15 @@ class MedApp(App):
                 for meal in m.get("meals", []):
                     taken = self.is_taken(m, d_iso, meal)
                     if taken:
-                        status, status_color = "выпито", C("OK_HEX")
+                        status, status_color = "принято", C("OK_HEX")
                     elif d > today:
                         status, status_color = "запланировано", C("MUTED_HEX")
                     else:
                         status, status_color = "пропущено", C("BAD_HEX")
-                    # Строка многострочная: длинное название переносится,
-                    # карточка растёт по факту — строки не наезжают
+                    # Статус крупнее и жирнее — читается в обеих темах
                     card.add_widget(wrap_label(
-                        f"{m['name']} — {meal}: [color={status_color}]{status}[/color]",
-                        14, markup=True))
+                        f"{m['name']} — {meal}: [b][color={status_color}]{status}[/color][/b]",
+                        16, markup=True))
 
             def fit_card(*a):
                 h = card.padding[1] + card.padding[3]
@@ -1764,7 +1922,7 @@ class MedApp(App):
                 for meal in m.get("meals", []):
                     taken = self.is_taken(m, d_iso, meal)
                     if taken:
-                        status = "выпито"
+                        status = "принято"
                     elif d > today:
                         status = "запланировано"
                     else:
