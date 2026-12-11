@@ -162,10 +162,18 @@ def center_line_input(inst, *a):
 
 
 def request_android_permissions():
+    """Просим доступ к файлам. Вызывается и при запуске, и при открытии
+    окна восстановления: если окно разрешения пропустить или раньше
+    ответить отказом, «Загрузки» для приложения глухие. Сбой запроса
+    никогда не остаётся безмолвным — выручает кнопка настроек."""
     try:
         from android.permissions import request_permissions, Permission
-        request_permissions([Permission.WRITE_EXTERNAL_STORAGE,
-                             Permission.READ_EXTERNAL_STORAGE])
+    except Exception:
+        return
+    perms = [Permission.READ_EXTERNAL_STORAGE,
+             Permission.WRITE_EXTERNAL_STORAGE]
+    try:
+        request_permissions(perms)
     except Exception:
         pass
 
@@ -1053,11 +1061,14 @@ class MedApp(App):
     # ---------- Восстановление из копии ----------
     def open_restore_popup(self):
         """Список найденных копий — приложение само сканирует «Загрузки».
-        Плюс внутренняя копия и системное окно Android как запас."""
+        Плюс кнопка разрешений, внутренняя копия и системное окно Android
+        как запас. Любой сбой теперь показывается прямо в окне."""
+        # Просим права ещё раз: без них сканирование «Загрузок» глухое
+        request_android_permissions()
         content = BoxLayout(orientation='vertical', padding=dp(12),
                             spacing=dp(10))
         popup = styled_popup("Восстановление из копии", content,
-                             size_hint=(0.95, 0.85))
+                             size_hint=(0.95, 0.92))
 
         content.add_widget(L("[b]Найденные копии в «Загрузках»[/b]", 16, True,
                              size_hint_y=None, height=dp(26)))
@@ -1082,8 +1093,17 @@ class MedApp(App):
                 content.add_widget(b)
         else:
             content.add_widget(wrap_label(
-                "Копий в «Загрузках» не нашлось. Если копия точно была — "
-                "откройте её системным окном Android ниже.", 14, C("MUTED")))
+                "Копий в «Загрузках» не нашлось. Проверьте глазами, что файл "
+                "medreminder_backup_...json лежит в «Загрузках», и выдайте "
+                "приложению доступ к файлам кнопкой ниже — либо выберите "
+                "копию через системное окно Android.", 14, C("MUTED")))
+
+        perms_btn = RoundedButton(text="Разрешить доступ к файлам",
+                                  font_size=sp(14), bold=True,
+                                  bg_color=C("LIGHT"), color=C("DARK"),
+                                  size_hint_y=None, height=dp(48))
+        perms_btn.bind(on_press=lambda x: safe_call(self.open_app_settings))
+        content.add_widget(perms_btn)
 
         if os.path.exists(self.latest_file):
             b2 = RoundedButton(text="Внутренняя копия этой установки",
@@ -1102,16 +1122,25 @@ class MedApp(App):
                                 font_size=sp(14), bold=True,
                                 bg_color=C("MID"), color=C("DARK"),
                                 size_hint_y=None, height=dp(52))
+        saf_status = wrap_label("", 13, C("BRICK"))
 
         def try_saf(x):
-            if self._open_restore_saf():
+            ok, err = self._open_restore_saf()
+            if ok:
                 popup.dismiss()
+                self.set_info.text = ("Выберите файл копии в открывшемся "
+                                      "системном окне Android")
             else:
-                self.set_info.text = ("Системное окно недоступно — "
-                                      "используйте найденные копии выше")
+                if err:
+                    saf_status.text = ("Системное окно не открылось: "
+                                       + err[:180])
+                else:
+                    saf_status.text = ("Системное окно не открылось. "
+                                       "Используйте кнопки выше.")
 
         saf_btn.bind(on_press=try_saf)
         content.add_widget(saf_btn)
+        content.add_widget(saf_status)
 
         cancel_btn = RoundedButton(text="Отмена", font_size=sp(15), bold=True,
                                    bg_color=C("LIGHT"), color=C("DARK"),
@@ -1122,33 +1151,59 @@ class MedApp(App):
 
     def _open_restore_saf(self):
         """Системное окно Android: видит «Загрузки» без разрешений.
-        Возвращает True, если удалось запустить."""
+        Пробует два системных действия по очереди. Возвращает пару
+        (True, '') при успехе и (False, текст_ошибки) при сбое —
+        сбой больше никогда не остаётся безмолвным."""
+        last_err = ""
+        for action_name in ("GET_CONTENT", "OPEN_DOCUMENT"):
+            try:
+                from android import activity as android_activity
+                from jnius import autoclass
+                Intent = autoclass('android.content.Intent')
+                PythonActivity = autoclass('org.kivy.android.PythonActivity')
+                it = Intent()
+                if action_name == "GET_CONTENT":
+                    it.setAction(Intent.ACTION_GET_CONTENT)
+                else:
+                    it.setAction(Intent.ACTION_OPEN_DOCUMENT)
+                it.setType('*/*')
+                it.addCategory(Intent.CATEGORY_OPENABLE)
+                android_activity.bind(on_activity_result=self._on_restore_result)
+                try:
+                    PythonActivity.mActivity.startActivityForResult(
+                        Intent.createChooser(it, "Выберите файл копии"),
+                        self.RESTORE_REQUEST)
+                except Exception:
+                    try:
+                        android_activity.unbind(
+                            on_activity_result=self._on_restore_result)
+                    except Exception:
+                        pass
+                    raise
+                return True, ""
+            except Exception as e:
+                last_err = repr(e)
+                continue
+        return False, last_err
+
+    def open_app_settings(self):
+        """Открывает системную страницу приложения, где выдаются
+        разрешения («Права» → «Файлы и медиа» → «Разрешить»)."""
         try:
-            from android import activity as android_activity
             from jnius import autoclass
             Intent = autoclass('android.content.Intent')
+            Settings = autoclass('android.provider.Settings')
+            Uri = autoclass('android.net.Uri')
             PythonActivity = autoclass('org.kivy.android.PythonActivity')
             it = Intent()
-            it.setAction(Intent.ACTION_GET_CONTENT)
-            it.setType('*/*')
-            it.addCategory(Intent.CATEGORY_OPENABLE)
-            android_activity.bind(on_activity_result=self._on_restore_result)
-            try:
-                PythonActivity.mActivity.startActivityForResult(
-                    Intent.createChooser(it, "Выберите файл копии"),
-                    self.RESTORE_REQUEST)
-            except Exception:
-                try:
-                    android_activity.unbind(
-                        on_activity_result=self._on_restore_result)
-                except Exception:
-                    pass
-                raise
-            self.set_info.text = ("Выберите файл копии в открывшемся "
-                                  "системном окне Android")
-            return True
-        except Exception:
-            return False
+            it.setAction(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            it.setData(Uri.parse("package:" +
+                                 PythonActivity.mActivity.getPackageName()))
+            PythonActivity.mActivity.startActivity(it)
+            self.set_info.text = ("В настройках: Права → Файлы и медиа → "
+                                  "Разрешить, затем вернитесь в приложение")
+        except Exception as e:
+            self.set_info.text = f"Не удалось открыть настройки: {e}"
 
     def _read_uri_text(self, uri):
         from jnius import autoclass
