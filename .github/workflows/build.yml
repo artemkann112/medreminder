@@ -88,7 +88,7 @@ jobs:
           import re
           p = 'buildozer.spec'
           s = open(p).read()
-          perm = 'android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE'
+          perm = 'android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,MANAGE_EXTERNAL_STORAGE'
           if re.search(r'^#?\s*android\.permissions\s*=.*$', s, re.M):
               s = re.sub(r'^#?\s*android\.permissions\s*=.*$', perm, s, count=1, flags=re.M)
           else:
