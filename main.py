@@ -100,7 +100,7 @@ def styled_popup(title, content, size_hint=(0.95, 0.9)):
     p = Popup(title=title, content=content, size_hint=size_hint,
               auto_dismiss=False, title_size=sp(22),
               title_color=C("DARK"), title_font=FONT, title_align='center',
-              separator_color=C("ACCENT"), background_color=C("BG"))
+              separator_color=(1, 1, 1, 0), background_color=C("BG"))
     try:
         p.background = ''
     except Exception:
@@ -587,8 +587,9 @@ class MedApp(App):
             meals_filter_row.add_widget(b)
         self.cal_view.add_widget(meals_filter_row)
 
-        self.list_title = L("", 15, True, size_hint_y=None, height=dp(26),
-                            halign='left')
+        # Заголовок списка: обычная надпись с автоподбором высоты,
+        # без жёсткой фиксации — строки больше не обрезаются
+        self.list_title = wrap_label("", 15, C("DARK"), markup=False)
         self.cal_view.add_widget(self.list_title)
 
         self.scroll = ScrollView()
