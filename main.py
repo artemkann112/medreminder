@@ -161,19 +161,39 @@ def center_line_input(inst, *a):
         pass
 
 
+def has_all_files_access():
+    """На Android 11+ прямое чтение чужих файлов в «Загрузках»
+    возможно только с правом «Доступ ко всем файлам»
+    (MANAGE_EXTERNAL_STORAGE). На старых Android считаем, что
+    обычных прав достаточно."""
+    try:
+        from jnius import autoclass
+        Environment = autoclass("android.os.Environment")
+        return bool(Environment.isExternalStorageManager())
+    except Exception:
+        return True
+
+
 def request_android_permissions():
-    """Просим доступ к файлам. Сбой запроса никогда не остаётся
-    безмолвным — выручает кнопка настроек."""
+    """Просим доступ к файлам. На новых Android список SHOWS пустой,
+    а MANAGE_EXTERNAL_STORAGE просится отдельным тумблером — для него
+    в окне восстановления есть своя кнопка."""
     try:
         from android.permissions import request_permissions, Permission
     except Exception:
         return
-    perms = [Permission.READ_EXTERNAL_STORAGE,
-             Permission.WRITE_EXTERNAL_STORAGE]
-    try:
-        request_permissions(perms)
-    except Exception:
-        pass
+    perms = []
+    for pname in ("READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE",
+                  "MANAGE_EXTERNAL_STORAGE"):
+        try:
+            perms.append(getattr(Permission, pname))
+        except Exception:
+            pass
+    if perms:
+        try:
+            request_permissions(perms)
+        except Exception:
+            pass
 
 
 def show_error_dialog(tb_text):
@@ -658,16 +678,25 @@ class MedApp(App):
         restore_internal_btn.bind(on_press=lambda x: safe_call(
             self.restore_internal))
         inner.add_widget(restore_internal_btn)
+        all_files_btn = RoundedButton(text="Доступ ко всем файлам",
+                                      font_size=sp(15), bold=True,
+                                      bg_color=C("LIGHT"), color=C("DARK"),
+                                      size_hint_y=None, height=dp(46))
+        all_files_btn.bind(on_press=lambda x: safe_call(
+            self.open_all_files_settings))
+        inner.add_widget(all_files_btn)
 
         self.set_info = L("", 15, False, C("MUTED"))
         inner.add_widget(self.set_info)
 
         help_text = wrap_label(
             "Копия сохраняется в «Загрузки» (переживает удаление приложения) "
-            "и во внутреннюю папку приложения. При восстановлении приложение "
-            "само находит копии в «Загрузках» и показывает их списком. "
-            "Внутренняя копия стирается при удалении приложения — для "
-            "переезда на новый телефон храните копию из «Загрузок».",
+            "и во внутреннюю папку приложения. На новых Android для чтения "
+            "«Загрузок» нужен тумблер «Доступ ко всем файлам» — кнопка выше "
+            "открывает нужные настройки. При восстановлении приложение само "
+            "находит копии в «Загрузках» и показывает их списком. Внутренняя "
+            "копия стирается при удалении приложения — для переезда на новый "
+            "телефон храните копию из «Загрузок».",
             14, C("MUTED"))
         inner.add_widget(help_text)
 
@@ -968,8 +997,10 @@ class MedApp(App):
 
     # ---------- Поиск копий ----------
     def find_backups(self):
-        """Прямое сканирование «Загрузок» — без выборщика файлов,
-        который не показывает чужие файлы."""
+        """Прямое сканирование «Загрузок». На Android 11+ работает
+        только с правом «Доступ ко всем файлам» — при его отсутствии
+        возвращает пустой список, а окно восстановления показывает
+        кнопку, которая открывает нужный тумблер."""
         result = []
         candidates = []
         try:
@@ -1046,11 +1077,41 @@ class MedApp(App):
         ok_btn.bind(on_press=lambda x: popup.dismiss())
         popup.open()
 
+    # ---------- Доступ ко всем файлам ----------
+    def open_all_files_settings(self):
+        """Открывает системную страницу с тумблером «Доступ ко всем
+        файлам» — единственное право, которое на Android 11+ реально
+        даёт читать чужие файлы в «Загрузках»."""
+        try:
+            from jnius import autoclass
+            Intent = autoclass('android.content.Intent')
+            Settings = autoclass('android.provider.Settings')
+            Uri = autoclass('android.net.Uri')
+            PythonActivity = autoclass('org.kivy.android.PythonActivity')
+            it = Intent()
+            try:
+                it.setAction(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                it.setData(Uri.parse("package:" +
+                                     PythonActivity.mActivity.getPackageName()))
+            except Exception:
+                it.setAction(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+            PythonActivity.mActivity.startActivity(it)
+            self.set_info.text = ("Включите тумблер «Доступ ко всем файлам», "
+                                  "затем вернитесь и снова откройте "
+                                  "«Восстановить из копии»")
+            return True
+        except Exception as e:
+            self.set_info.text = f"Не удалось открыть настройки: {e}"
+            return False
+
     # ---------- Восстановление из копии ----------
     def open_restore_popup(self):
         """Список найденных копий — приложение само сканирует «Загрузки».
-        Плюс кнопка разрешений, внутренняя копия и системное окно Android
-        как запас. Любой сбой показывается прямо в окне."""
+        На Android 11+ чужие файлы видны только с правом «Доступ ко всем
+        файлам»: если его нет, окно сразу объясняет это и даёт кнопку
+        в нужные настройки. Системное окно Android остаётся запасным
+        вариантом. Любой сбой показывается всплывающим окном."""
         request_android_permissions()
         content = BoxLayout(orientation='vertical', padding=dp(12),
                             spacing=dp(10))
@@ -1059,6 +1120,24 @@ class MedApp(App):
 
         content.add_widget(L("[b]Найденные копии в «Загрузках»[/b]", 16, True,
                              size_hint_y=None, height=dp(26)))
+
+        all_ok = has_all_files_access()
+        if not all_ok:
+            content.add_widget(wrap_label(
+                "Проводник видит ваши копии, а приложение пока не может: на "
+                "новых Android одного «доступа к файлам» мало — нужно право "
+                "«Доступ ко всем файлам». Нажмите кнопку ниже, включите "
+                "тумблер, вернитесь и снова откройте восстановление.",
+                14, C("BRICK")))
+            big_btn = RoundedButton(text="Разрешить все файлы",
+                                    font_size=sp(15), bold=True,
+                                    bg_color=C("BRICK"),
+                                    size_hint_y=None, height=dp(52))
+            big_btn.bind(on_press=lambda x: (popup.dismiss(),
+                                             safe_call(
+                                                 self.open_all_files_settings)))
+            content.add_widget(big_btn)
+
         found = self.find_backups()
         if found:
             for item in found[:5]:
@@ -1080,17 +1159,18 @@ class MedApp(App):
                 content.add_widget(b)
         else:
             content.add_widget(wrap_label(
-                "Копий в «Загрузках» не нашлось. Проверьте глазами, что файл "
-                "medreminder_backup_...json лежит в «Загрузках», и выдайте "
-                "приложению доступ к файлам кнопкой ниже — либо выберите "
-                "копию через системное окно Android.", 14, C("MUTED")))
+                "Копий в «Загрузках» не нашлось. Если кнопка выше неактивна "
+                "(право уже есть) — проверьте глазами, что файл "
+                "medreminder_backup_...json лежит в «Загрузках», либо "
+                "выберите копию через системное окно Android.", 14, C("MUTED")))
 
-        perms_btn = RoundedButton(text="Разрешить доступ к файлам",
-                                  font_size=sp(14), bold=True,
-                                  bg_color=C("LIGHT"), color=C("DARK"),
-                                  size_hint_y=None, height=dp(48))
-        perms_btn.bind(on_press=lambda x: safe_call(self.open_app_settings))
-        content.add_widget(perms_btn)
+        if all_ok:
+            perms_btn = RoundedButton(text="Разрешить доступ к файлам",
+                                      font_size=sp(14), bold=True,
+                                      bg_color=C("LIGHT"), color=C("DARK"),
+                                      size_hint_y=None, height=dp(48))
+            perms_btn.bind(on_press=lambda x: safe_call(self.open_app_settings))
+            content.add_widget(perms_btn)
 
         if os.path.exists(self.latest_file):
             b2 = RoundedButton(text="Внутренняя копия этой установки",
@@ -1138,11 +1218,8 @@ class MedApp(App):
 
     def _open_restore_saf(self):
         """Системное окно Android: видит «Загрузки» без разрешений.
-        Запускаем выборщик НАПРЯМУЮ, без createChooser: связующий мост
-        pyjnius не умеет вызывать этот статический метод (ошибка
-        «No static methods called createChooser»), из-за неё кнопка
-        и была мёртвой. Возвращает пару (True, '') при успехе и
-        (False, текст_ошибки) при сбое."""
+        Запускаем выборщик НАПРЯМУЮ, без createChooser. Возвращает пару
+        (True, '') при успехе и (False, текст_ошибки) при сбое."""
         last_err = ""
         for action_name in ("OPEN_DOCUMENT", "GET_CONTENT"):
             try:
@@ -1176,7 +1253,7 @@ class MedApp(App):
 
     def open_app_settings(self):
         """Открывает системную страницу приложения, где выдаются
-        разрешения («Права» → «Файлы и медиа» → «Разрешить»)."""
+        разрешения (для старых Android)."""
         try:
             from jnius import autoclass
             Intent = autoclass('android.content.Intent')
@@ -1192,6 +1269,20 @@ class MedApp(App):
                                   "Разрешить, затем вернитесь в приложение")
         except Exception as e:
             self.set_info.text = f"Не удалось открыть настройки: {e}"
+
+    def show_saf_note(self, msg):
+        """Любой сбой после системного окна показывается всплывающим
+        окном — молчания больше нет."""
+        content = BoxLayout(orientation='vertical', padding=dp(12),
+                            spacing=dp(10))
+        content.add_widget(wrap_label(msg, 14, C("BRICK")))
+        ok_btn = RoundedButton(text="Понятно", font_size=sp(15), bold=True,
+                               bg_color=C("ACCENT"), size_hint_y=None,
+                               height=dp(48))
+        content.add_widget(ok_btn)
+        popup = styled_popup("Восстановление", content, size_hint=(0.9, 0.42))
+        ok_btn.bind(on_press=lambda x: popup.dismiss())
+        popup.open()
 
     def _read_uri_text(self, uri):
         from jnius import autoclass
@@ -1215,16 +1306,21 @@ class MedApp(App):
             android_activity.unbind(on_activity_result=self._on_restore_result)
         except Exception:
             pass
-        if request_code != self.RESTORE_REQUEST or result_code != -1 or data is None:
+        if request_code != self.RESTORE_REQUEST:
+            return
+        if result_code != -1 or data is None:
+            self.show_saf_note("Файл не выбран: окно закрылось без выбора. "
+                               "Используйте список копий или кнопку "
+                               "«Разрешить все файлы».")
             return
         try:
             uri = data.getData()
             text = self._read_uri_text(uri)
             raw = json.loads(text)
             self.confirm_restore_data(raw)
-        except Exception:
-            self.set_info.text = ("Не удалось прочитать файл "
-                                  "или это не копия MedReminder")
+        except Exception as e:
+            self.show_saf_note("Не удалось прочитать выбранный файл:\n"
+                               + repr(e)[:300])
 
     def restore_internal(self):
         """Мгновенный откат на внутреннюю копию текущей установки."""
@@ -1244,8 +1340,8 @@ class MedApp(App):
         try:
             with open(filepath, 'r', encoding='utf-8') as f:
                 raw = json.load(f)
-        except Exception:
-            self.set_info.text = "Файл не подходит: не удалось прочитать"
+        except Exception as e:
+            self.show_saf_note("Файл найден, но не читается:\n" + repr(e)[:300])
             return
         self.confirm_restore_data(raw)
 
