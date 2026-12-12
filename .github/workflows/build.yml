@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -59,9 +62,60 @@ jobs:
           pip install --upgrade pip
           pip install buildozer cython
 
+      - name: Ensure fixed signing key
+        run: |
+          mkdir -p signing
+          if [ ! -f signing/medreminder.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore signing/medreminder.keystore \
+              -alias medreminder \
+              -keyalg RSA -keysize 2048 -validity 10950 \
+              -storepass medreminder2026 -keypass medreminder2026 \
+              -dname "CN=MedReminder, OU=Personal, O=artemkann112, L=Ryazan, C=RU"
+            git config user.name "medreminder-bot"
+            git config user.email "actions@users.noreply.github.com"
+            git add signing/medreminder.keystore
+            git commit -m "Add signing keystore [skip ci]"
+            git push
+            echo "Ключ создан и сохранён в репозитории — теперь он постоянный"
+          else
+            echo "Ключ уже есть — используем его"
+          fi
+
+      - name: Add storage permissions to buildozer.spec
+        run: |
+          python3 - <<'EOF'
+          import re
+          p = 'buildozer.spec'
+          s = open(p).read()
+          perm = 'android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE'
+          if re.search(r'^#?\s*android\.permissions\s*=.*$', s, re.M):
+              s = re.sub(r'^#?\s*android\.permissions\s*=.*$', perm, s, count=1, flags=re.M)
+          else:
+              s = s.replace('[app]\n', '[app]\n' + perm + '\n', 1)
+          open(p, 'w').write(s)
+          print('Права на файлы вписаны в buildozer.spec')
+          EOF
+
       - name: Build APK
         run: |
           buildozer -v android debug
+
+      - name: Sign APK with fixed key
+        run: |
+          SDK_DIR=$HOME/.buildozer/android/platform/android-sdk
+          for f in bin/*.apk; do
+            mv "$f" "$f.tmp"
+            $SDK_DIR/build-tools/34.0.0/apksigner sign \
+              --ks signing/medreminder.keystore \
+              --ks-key-alias medreminder \
+              --ks-pass pass:medreminder2026 \
+              --key-pass pass:medreminder2026 \
+              --out "$f" "$f.tmp"
+            rm -f "$f.tmp"
+            $SDK_DIR/build-tools/34.0.0/apksigner verify --print-certs "$f" | head -3
+          done
+          echo "APK подписан постоянным ключом"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
