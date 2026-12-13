@@ -38,6 +38,9 @@ FONT = _FONT_PATH if os.path.exists(_FONT_PATH) else "Roboto"
 
 TRANSPARENT = (1, 1, 1, 0)
 
+# Метка версии: видно в «Настройках» приложения
+BUILD_TAG = "14"
+
 # ---------- Палитры тем ----------
 THEMES = {
     "light": {
@@ -95,6 +98,18 @@ SPLASH_GREEN = (0.20, 0.46, 0.18, 1)
 def C(name):
     """Цвет из текущей темы."""
     return THEMES[theme_mode][name]
+
+
+def _detach(v):
+    """Отсоединяет виджет от родителя, если он к кому-то прикреплён.
+    Благодаря этому ошибка «already has a parent» не может возникнуть:
+    перед каждым присоединением вкладка гарантированно свободна."""
+    try:
+        p = v.parent
+        if p is not None:
+            p.remove_widget(v)
+    except Exception:
+        pass
 
 
 def styled_popup(title, content, size_hint=(0.95, 0.9)):
@@ -447,6 +462,7 @@ class MedApp(App):
             pass
         prev_tab = getattr(self, "current_tab", "calendar")
         prev_expanded = getattr(self, "week_expanded", False)
+        self._switching = False
         self.main_root = self.build_main_ui()
         self.week_expanded = prev_expanded
         self.set_week_mode()
@@ -703,6 +719,9 @@ class MedApp(App):
         self.set_info = L("", 15, False, C("MUTED"))
         inner.add_widget(self.set_info)
 
+        inner.add_widget(L(f"Версия сборки: {BUILD_TAG}", 13, False,
+                           C("MUTED"), size_hint_y=None, height=dp(20)))
+
         help_text = wrap_label(
             "Копия сохраняется в «Загрузки» (переживает удаление приложения) "
             "и во внутреннюю папку приложения. На новых Android для чтения "
@@ -717,6 +736,7 @@ class MedApp(App):
         self.set_view.add_widget(scroll_content(inner))
 
         self.current_tab = "calendar"
+        _detach(self.cal_view)
         self.content.add_widget(self.cal_view)
 
         self.set_week_mode(False)
@@ -801,12 +821,13 @@ class MedApp(App):
 
     # ---------- Вкладки с плавным переходом ----------
     def _finish_switch(self, target_view):
-        """Завершение переключения: старый носитель убирается,
+        """Завершение переключения: всё лишнее убирается,
         целевая вкладка встаёт на место."""
         try:
             self.content.clear_widgets()
         except Exception:
             pass
+        _detach(target_view)
         try:
             target_view.size_hint = (1, 1)
         except Exception:
@@ -815,11 +836,10 @@ class MedApp(App):
 
     def switch_tab(self, tab, animated=True):
         """Переключение вкладок. При animated=True соседние экраны
-        плавно скользят: старый уезжает, новый въезжает. Пока анимация
-        идёт, повторные переключения игнорируются. Перед анимацией
-        текущая вкладка аккуратно отсоединяется от контейнера — иначе
-        Kivy ругается «already has a parent». Любой сбой анимации
-        откатывается на мгновенное переключение."""
+        плавно скользят. Перед любым присоединением вкладка
+        принудительно отсоединяется (_detach) — ошибка
+        «already has a parent» невозможна. Пока анимация идёт,
+        повторные переключения игнорируются."""
         if getattr(self, "_switching", False):
             return
         tabs_cfg = {
@@ -859,10 +879,9 @@ class MedApp(App):
 
         self._switching = True
         try:
-            # Отсоединяем текущую вкладку от контейнера — без этого
-            # при добавлении её в носитель Kivy выбрасывает
-            # «already has a parent»
-            self.content.clear_widgets()
+            # Гарантированно свободные вкладки перед анимацией
+            _detach(prev_view)
+            _detach(target_view)
 
             for v in (prev_view, target_view):
                 v.size_hint = (None, 1)
@@ -883,6 +902,7 @@ class MedApp(App):
                 start_x = -w
                 end_x = 0
             holder.pos = (start_x, 0)
+            _detach(holder)
             self.content.add_widget(holder)
 
             anim = Animation(x=end_x, duration=0.22, transition='out_cubic')
