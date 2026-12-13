@@ -2,6 +2,7 @@ from kivy.app import App
 from kivy.metrics import dp, sp
 from kivy.properties import ListProperty
 from kivy.clock import Clock
+from kivy.animation import Animation
 from kivy.core.window import Window
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
@@ -393,6 +394,8 @@ class MedApp(App):
 
         self.theme_mode = self.load_theme()
         theme_mode = self.theme_mode
+        self._last_theme_toggle = 0.0
+        self._switching = False
 
         request_android_permissions()
 
@@ -424,7 +427,16 @@ class MedApp(App):
                 pass
         return "light"
 
-    def toggle_theme(self):
+    def toggle_theme(self, *a):
+        """Смена темы с защитой от двойного срабатывания: на некоторых
+        устройствах одно касание проходит как два события, из-за чего
+        тема мгновенно перещёлкивалась обратно. Повторное переключение
+        в течение половины секунды игнорируется."""
+        now = datetime.now().timestamp()
+        if now - getattr(self, "_last_theme_toggle", 0.0) < 0.5:
+            return
+        self._last_theme_toggle = now
+
         global theme_mode
         self.theme_mode = 'dark' if self.theme_mode == 'light' else 'light'
         theme_mode = self.theme_mode
@@ -438,7 +450,7 @@ class MedApp(App):
         self.main_root = self.build_main_ui()
         self.week_expanded = prev_expanded
         self.set_week_mode()
-        self.switch_tab(prev_tab)
+        self.switch_tab(prev_tab, animated=False)
         self.root.clear_widgets()
         self.root.add_widget(self.main_root)
         self.list_title.text = "Тема переключена"
@@ -564,7 +576,8 @@ class MedApp(App):
         tabs.add_widget(self.tab_set_btn)
         root.add_widget(tabs)
 
-        self.content = BoxLayout(orientation='vertical')
+        # Плавающие вкладки: сюда встают экраны и плавно скользят
+        self.content = FloatLayout()
         root.add_widget(self.content)
 
         # ===== КАЛЕНДАРЬ (свёрнутая неделя) =====
@@ -587,8 +600,8 @@ class MedApp(App):
             meals_filter_row.add_widget(b)
         self.cal_view.add_widget(meals_filter_row)
 
-        # Заголовок списка: обычная надпись с автоподбором высоты,
-        # без жёсткой фиксации — строки больше не обрезаются
+        # Заголовок списка: надпись с автоподбором высоты,
+        # строки больше не обрезаются
         self.list_title = wrap_label("", 15, C("DARK"), markup=False)
         self.cal_view.add_widget(self.list_title)
 
@@ -724,12 +737,14 @@ class MedApp(App):
 
     # ---------- Свайпы между вкладками ----------
     def on_swipe_tabs(self, direction):
+        if getattr(self, "_switching", False):
+            return
         order = ["calendar", "history", "settings"]
         idx = order.index(self.current_tab)
         if direction == 'left' and idx < len(order) - 1:
-            self.switch_tab(order[idx + 1])
+            safe_call(self.switch_tab, order[idx + 1])
         elif direction == 'right' and idx > 0:
-            self.switch_tab(order[idx - 1])
+            safe_call(self.switch_tab, order[idx - 1])
 
     # ---------- Имя ----------
     def load_name(self):
@@ -784,24 +799,85 @@ class MedApp(App):
         ok_btn.bind(on_press=on_save)
         popup.open()
 
-    # ---------- Вкладки ----------
-    def switch_tab(self, tab):
-        self.current_tab = tab
-        self.content.clear_widgets()
+    # ---------- Вкладки с плавным переходом ----------
+    def switch_tab(self, tab, animated=True):
+        """Переключение вкладок. При animated=True соседние экраны
+        плавно скользят: старый уезжает, новый въезжает. Пока анимация
+        идёт, повторные переключения игнорируются — это убирает
+        дёрганье «туда-сюда» при свайпах."""
+        if getattr(self, "_switching", False):
+            return
         tabs_cfg = {
             "calendar": (self.cal_view, self.tab_cal_btn),
             "history": (self.hist_view, self.tab_hist_btn),
             "settings": (self.set_view, self.tab_set_btn),
         }
-        view, active_btn = tabs_cfg[tab]
-        self.content.add_widget(view)
+        if tab not in tabs_cfg:
+            return
+        prev = self.current_tab
+        prev_view, _ = tabs_cfg[prev]
+        target_view, active_btn = tabs_cfg[tab]
+
         for b in (self.tab_cal_btn, self.tab_hist_btn, self.tab_set_btn):
             on = (b is active_btn)
             b.bg_color = C("ACCENT") if on else C("LIGHT")
             b.color = C("WHITE") if on else C("DARK")
+
         if tab == "history":
             self.update_filter_values()
             self.build_history()
+
+        self.current_tab = tab
+
+        if not animated or prev == tab:
+            self.content.clear_widgets()
+            self.content.add_widget(target_view)
+            return
+
+        w = self.content.width
+        h = self.content.height
+        if w <= 0 or h <= 0:
+            self.content.clear_widgets()
+            self.content.add_widget(target_view)
+            return
+
+        order = ["calendar", "history", "settings"]
+        go_left = order.index(tab) > order.index(prev)
+
+        self._switching = True
+
+        holder = BoxLayout(orientation='horizontal',
+                           size_hint=(None, None), size=(w, h))
+        for v in (prev_view, target_view):
+            v.size_hint = (None, 1)
+            v.width = w
+        if go_left:
+            # новый экран въезжает справа
+            holder.add_widget(prev_view)
+            holder.add_widget(target_view)
+            start_x = 0
+            end_x = -w
+        else:
+            # новый экран въезжает слева
+            holder.add_widget(target_view)
+            holder.add_widget(prev_view)
+            start_x = -w
+            end_x = 0
+        holder.pos = (start_x, 0)
+        self.content.add_widget(holder)
+
+        anim = Animation(x=end_x, duration=0.22, transition='out_cubic')
+
+        def _done(*a):
+            holder.clear_widgets()
+            self.content.clear_widgets()
+            for v in (prev_view, target_view):
+                v.size_hint = (1, 1)
+            self.content.add_widget(target_view)
+            self._switching = False
+
+        anim.bind(on_complete=_done)
+        anim.start(holder)
 
     # ---------- Данные ----------
     def load_data(self):
