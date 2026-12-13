@@ -800,11 +800,26 @@ class MedApp(App):
         popup.open()
 
     # ---------- Вкладки с плавным переходом ----------
+    def _finish_switch(self, target_view):
+        """Завершение переключения: старый носитель убирается,
+        целевая вкладка встаёт на место."""
+        try:
+            self.content.clear_widgets()
+        except Exception:
+            pass
+        try:
+            target_view.size_hint = (1, 1)
+        except Exception:
+            pass
+        self.content.add_widget(target_view)
+
     def switch_tab(self, tab, animated=True):
         """Переключение вкладок. При animated=True соседние экраны
         плавно скользят: старый уезжает, новый въезжает. Пока анимация
-        идёт, повторные переключения игнорируются — это убирает
-        дёрганье «туда-сюда» при свайпах."""
+        идёт, повторные переключения игнорируются. Перед анимацией
+        текущая вкладка аккуратно отсоединяется от контейнера — иначе
+        Kivy ругается «already has a parent». Любой сбой анимации
+        откатывается на мгновенное переключение."""
         if getattr(self, "_switching", False):
             return
         tabs_cfg = {
@@ -830,54 +845,59 @@ class MedApp(App):
         self.current_tab = tab
 
         if not animated or prev == tab:
-            self.content.clear_widgets()
-            self.content.add_widget(target_view)
+            self._finish_switch(target_view)
             return
 
         w = self.content.width
         h = self.content.height
         if w <= 0 or h <= 0:
-            self.content.clear_widgets()
-            self.content.add_widget(target_view)
+            self._finish_switch(target_view)
             return
 
         order = ["calendar", "history", "settings"]
         go_left = order.index(tab) > order.index(prev)
 
         self._switching = True
-
-        holder = BoxLayout(orientation='horizontal',
-                           size_hint=(None, None), size=(w, h))
-        for v in (prev_view, target_view):
-            v.size_hint = (None, 1)
-            v.width = w
-        if go_left:
-            # новый экран въезжает справа
-            holder.add_widget(prev_view)
-            holder.add_widget(target_view)
-            start_x = 0
-            end_x = -w
-        else:
-            # новый экран въезжает слева
-            holder.add_widget(target_view)
-            holder.add_widget(prev_view)
-            start_x = -w
-            end_x = 0
-        holder.pos = (start_x, 0)
-        self.content.add_widget(holder)
-
-        anim = Animation(x=end_x, duration=0.22, transition='out_cubic')
-
-        def _done(*a):
-            holder.clear_widgets()
+        try:
+            # Отсоединяем текущую вкладку от контейнера — без этого
+            # при добавлении её в носитель Kivy выбрасывает
+            # «already has a parent»
             self.content.clear_widgets()
-            for v in (prev_view, target_view):
-                v.size_hint = (1, 1)
-            self.content.add_widget(target_view)
-            self._switching = False
 
-        anim.bind(on_complete=_done)
-        anim.start(holder)
+            for v in (prev_view, target_view):
+                v.size_hint = (None, 1)
+                v.width = w
+
+            holder = BoxLayout(orientation='horizontal',
+                               size_hint=(None, None), size=(w, h))
+            if go_left:
+                # новый экран въезжает справа
+                holder.add_widget(prev_view)
+                holder.add_widget(target_view)
+                start_x = 0
+                end_x = -w
+            else:
+                # новый экран въезжает слева
+                holder.add_widget(target_view)
+                holder.add_widget(prev_view)
+                start_x = -w
+                end_x = 0
+            holder.pos = (start_x, 0)
+            self.content.add_widget(holder)
+
+            anim = Animation(x=end_x, duration=0.22, transition='out_cubic')
+
+            def _done(*a):
+                self._finish_switch(target_view)
+                self._switching = False
+
+            anim.bind(on_complete=_done)
+            anim.start(holder)
+        except Exception:
+            # Страховка: если анимация не получилась — мгновенно
+            # показываем нужную вкладку, приложение не падает
+            self._switching = False
+            self._finish_switch(target_view)
 
     # ---------- Данные ----------
     def load_data(self):
