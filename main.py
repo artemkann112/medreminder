@@ -39,7 +39,7 @@ FONT = _FONT_PATH if os.path.exists(_FONT_PATH) else "Roboto"
 TRANSPARENT = (1, 1, 1, 0)
 
 # Метка версии: видно в «Настройках» приложения
-BUILD_TAG = "14"
+BUILD_TAG = "15"
 
 # ---------- Палитры тем ----------
 THEMES = {
@@ -101,9 +101,7 @@ def C(name):
 
 
 def _detach(v):
-    """Отсоединяет виджет от родителя, если он к кому-то прикреплён.
-    Благодаря этому ошибка «already has a parent» не может возникнуть:
-    перед каждым присоединением вкладка гарантированно свободна."""
+    """Отсоединяет виджет от родителя, если он к кому-то прикреплён."""
     try:
         p = v.parent
         if p is not None:
@@ -443,10 +441,7 @@ class MedApp(App):
         return "light"
 
     def toggle_theme(self, *a):
-        """Смена темы с защитой от двойного срабатывания: на некоторых
-        устройствах одно касание проходит как два события, из-за чего
-        тема мгновенно перещёлкивалась обратно. Повторное переключение
-        в течение половины секунды игнорируется."""
+        """Смена темы с защитой от двойного срабатывания."""
         now = datetime.now().timestamp()
         if now - getattr(self, "_last_theme_toggle", 0.0) < 0.5:
             return
@@ -592,7 +587,6 @@ class MedApp(App):
         tabs.add_widget(self.tab_set_btn)
         root.add_widget(tabs)
 
-        # Плавающие вкладки: сюда встают экраны и плавно скользят
         self.content = FloatLayout()
         root.add_widget(self.content)
 
@@ -616,8 +610,6 @@ class MedApp(App):
             meals_filter_row.add_widget(b)
         self.cal_view.add_widget(meals_filter_row)
 
-        # Заголовок списка: надпись с автоподбором высоты,
-        # строки больше не обрезаются
         self.list_title = wrap_label("", 15, C("DARK"), markup=False)
         self.cal_view.add_widget(self.list_title)
 
@@ -819,27 +811,13 @@ class MedApp(App):
         ok_btn.bind(on_press=on_save)
         popup.open()
 
-    # ---------- Вкладки с плавным переходом ----------
-    def _finish_switch(self, target_view):
-        """Завершение переключения: всё лишнее убирается,
-        целевая вкладка встаёт на место."""
-        try:
-            self.content.clear_widgets()
-        except Exception:
-            pass
-        _detach(target_view)
-        try:
-            target_view.size_hint = (1, 1)
-        except Exception:
-            pass
-        self.content.add_widget(target_view)
-
+    # ---------- Вкладки: мгновенная смена + мягкое проявление ----------
     def switch_tab(self, tab, animated=True):
-        """Переключение вкладок. При animated=True соседние экраны
-        плавно скользят. Перед любым присоединением вкладка
-        принудительно отсоединяется (_detach) — ошибка
-        «already has a parent» невозможна. Пока анимация идёт,
-        повторные переключения игнорируются."""
+        """Вкладки переключаются мгновенно — без перевешивания и без
+        «носителей», поэтому ошибка «already has a parent» невозможна
+        в принципе. Плавность даёт мягкое проявление: новая вкладка
+        плавно проступает из фона за пятую часть секунды. Если анимация
+        не запустится, вкладка всё равно видна — сбой исключён."""
         if getattr(self, "_switching", False):
             return
         tabs_cfg = {
@@ -864,60 +842,33 @@ class MedApp(App):
 
         self.current_tab = tab
 
+        # Надёжная подмена: чистим контейнер, гарантируем свободу
+        # вкладки и ставим её на место
+        self.content.clear_widgets()
+        _detach(prev_view)
+        _detach(target_view)
+        target_view.size_hint = (1, 1)
+        self.content.add_widget(target_view)
+
         if not animated or prev == tab:
-            self._finish_switch(target_view)
+            target_view.opacity = 1
             return
 
-        w = self.content.width
-        h = self.content.height
-        if w <= 0 or h <= 0:
-            self._finish_switch(target_view)
-            return
-
-        order = ["calendar", "history", "settings"]
-        go_left = order.index(tab) > order.index(prev)
-
+        # Мягкое проявление вкладки: opacity 0 -> 1
         self._switching = True
         try:
-            # Гарантированно свободные вкладки перед анимацией
-            _detach(prev_view)
-            _detach(target_view)
-
-            for v in (prev_view, target_view):
-                v.size_hint = (None, 1)
-                v.width = w
-
-            holder = BoxLayout(orientation='horizontal',
-                               size_hint=(None, None), size=(w, h))
-            if go_left:
-                # новый экран въезжает справа
-                holder.add_widget(prev_view)
-                holder.add_widget(target_view)
-                start_x = 0
-                end_x = -w
-            else:
-                # новый экран въезжает слева
-                holder.add_widget(target_view)
-                holder.add_widget(prev_view)
-                start_x = -w
-                end_x = 0
-            holder.pos = (start_x, 0)
-            _detach(holder)
-            self.content.add_widget(holder)
-
-            anim = Animation(x=end_x, duration=0.22, transition='out_cubic')
-
             def _done(*a):
-                self._finish_switch(target_view)
+                target_view.opacity = 1
                 self._switching = False
 
+            anim = Animation(opacity=1, duration=0.18,
+                             transition='out_cubic')
             anim.bind(on_complete=_done)
-            anim.start(holder)
+            target_view.opacity = 0
+            anim.start(target_view)
         except Exception:
-            # Страховка: если анимация не получилась — мгновенно
-            # показываем нужную вкладку, приложение не падает
+            target_view.opacity = 1
             self._switching = False
-            self._finish_switch(target_view)
 
     # ---------- Данные ----------
     def load_data(self):
@@ -1115,9 +1066,7 @@ class MedApp(App):
     # ---------- Поиск копий ----------
     def find_backups(self):
         """Прямое сканирование «Загрузок». На Android 11+ работает
-        только с правом «Доступ ко всем файлам» — при его отсутствии
-        возвращает пустой список, а окно восстановления показывает
-        кнопку, которая открывает нужный тумблер."""
+        только с правом «Доступ ко всем файлам»."""
         result = []
         candidates = []
         try:
@@ -1197,8 +1146,7 @@ class MedApp(App):
     # ---------- Доступ ко всем файлам ----------
     def open_all_files_settings(self):
         """Открывает системную страницу с тумблером «Доступ ко всем
-        файлам» — единственное право, которое на Android 11+ реально
-        даёт читать чужие файлы в «Загрузках»."""
+        файлам»."""
         try:
             from jnius import autoclass
             Intent = autoclass('android.content.Intent')
@@ -1224,11 +1172,6 @@ class MedApp(App):
 
     # ---------- Восстановление из копии ----------
     def open_restore_popup(self):
-        """Список найденных копий — приложение само сканирует «Загрузки».
-        На Android 11+ чужие файлы видны только с правом «Доступ ко всем
-        файлам»: если его нет, окно сразу объясняет это и даёт кнопку
-        в нужные настройки. Системное окно Android остаётся запасным
-        вариантом. Любой сбой показывается всплывающим окном."""
         request_android_permissions()
         content = BoxLayout(orientation='vertical', padding=dp(12),
                             spacing=dp(10))
@@ -1334,9 +1277,6 @@ class MedApp(App):
         popup.open()
 
     def _open_restore_saf(self):
-        """Системное окно Android: видит «Загрузки» без разрешений.
-        Запускаем выборщик НАПРЯМУЮ, без createChooser. Возвращает пару
-        (True, '') при успехе и (False, текст_ошибки) при сбое."""
         last_err = ""
         for action_name in ("OPEN_DOCUMENT", "GET_CONTENT"):
             try:
@@ -1369,8 +1309,6 @@ class MedApp(App):
         return False, last_err
 
     def open_app_settings(self):
-        """Открывает системную страницу приложения, где выдаются
-        разрешения (для старых Android)."""
         try:
             from jnius import autoclass
             Intent = autoclass('android.content.Intent')
@@ -1388,8 +1326,6 @@ class MedApp(App):
             self.set_info.text = f"Не удалось открыть настройки: {e}"
 
     def show_saf_note(self, msg):
-        """Любой сбой после системного окна показывается всплывающим
-        окном — молчания больше нет."""
         content = BoxLayout(orientation='vertical', padding=dp(12),
                             spacing=dp(10))
         content.add_widget(wrap_label(msg, 14, C("BRICK")))
@@ -1440,7 +1376,6 @@ class MedApp(App):
                                + repr(e)[:300])
 
     def restore_internal(self):
-        """Мгновенный откат на внутреннюю копию текущей установки."""
         if not os.path.exists(self.latest_file):
             self.set_info.text = ("Внутренняя копия ещё не создавалась "
                                   "в этой установке")
@@ -1558,8 +1493,6 @@ class MedApp(App):
 
     # ---------- Выбор из списка (с переносом строк) ----------
     def open_option_popup(self, title, options, on_pick):
-        """Тематическое окно со списком вариантов. Каждый пункт —
-        многострочный, длинные названия переносятся."""
         content = BoxLayout(orientation='vertical', spacing=dp(8),
                             padding=dp(6))
         popup = styled_popup(title, scroll_content(content),
@@ -2171,7 +2104,6 @@ class MedApp(App):
                                           size_hint_y=None, height=dp(56)))
             return
 
-        # Прямой порядок: ближайшие дни сверху, вглубь курса вниз
         for d in sorted(all_dates):
             d_iso = d.isoformat()
             day_meds = [m for m in source_meds
