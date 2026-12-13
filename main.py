@@ -38,7 +38,7 @@ FONT = _FONT_PATH if os.path.exists(_FONT_PATH) else "Roboto"
 
 TRANSPARENT = (1, 1, 1, 0)
 
-BUILD_TAG = "16"
+BUILD_TAG = "17"
 
 THEMES = {
     "light": {
@@ -294,7 +294,6 @@ class RoundedButton(Button):
             self.font_size = sp(16)
         if 'color' not in kwargs:
             self.color = C("WHITE")
-        self.text_size = None
         self.bind(size=self._fit_text)
         with self.canvas.before:
             self._col = Color(rgba=self.bg_color)
@@ -303,7 +302,10 @@ class RoundedButton(Button):
 
     def _fit_text(self, *a):
         try:
-            self.text_size = (self.width - dp(8), self.height)
+            w = self.width - dp(8)
+            if w <= 0:
+                return
+            self.text_size = (w, self.height)
         except Exception:
             pass
 
@@ -349,8 +351,7 @@ class SwipeRoot(BoxLayout):
     """Свайп срабатывает только на чётко горизонтальный жест:
     порог по расстоянию и жёсткий контроль угла (не более 30
     градусов отклонения от горизонтали). Всё, что уходит вбок
-    по вертикали, остаётся прокрутке списка — страницы больше
-    не реагируют на вертикальные движения."""
+    по вертикали, остаётся прокрутке списка."""
 
     def __init__(self, on_swipe=None, **kw):
         super().__init__(**kw)
