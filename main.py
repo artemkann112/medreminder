@@ -37,7 +37,7 @@ FONT = _FONT_PATH if os.path.exists(_FONT_PATH) else "Roboto"
 
 TRANSPARENT = (1, 1, 1, 0)
 
-BUILD_TAG = "18"
+BUILD_TAG = "19"
 
 THEMES = {
     "light": {
@@ -1917,20 +1917,30 @@ class MedApp(App):
                                           size_hint_y=None, height=dp(56)))
             return
 
-        total_slots = 0
         taken_slots = 0
+        missed_slots = 0
+        upcoming_slots = 0
         for m in source_meds:
             start = date.fromisoformat(m["start"])
             end = date.fromisoformat(m["end"])
             d = start
             while d <= end:
+                d_iso = d.isoformat()
                 for meal in m.get("meals", []):
-                    total_slots += 1
-                    if self.is_taken(m, d.isoformat(), meal):
+                    if self.is_taken(m, d_iso, meal):
                         taken_slots += 1
+                    elif d <= today:
+                        missed_slots += 1
+                    else:
+                        upcoming_slots += 1
                 d += timedelta(days=1)
-        if total_slots > 0:
-            self.hist_counter.text = f"Всего принято: {taken_slots} из {total_slots} приёмов"
+
+        if taken_slots + missed_slots + upcoming_slots > 0:
+            miss_color = C("OK_HEX") if missed_slots == 0 else C("BAD_HEX")
+            self.hist_counter.text = (
+                f"Принято: {taken_slots}  ·  "
+                f"Пропущено: [b][color={miss_color}]{missed_slots}[/color][/b]  ·  "
+                f"Ожидается: {upcoming_slots}")
         else:
             self.hist_counter.text = "Курсы ещё не начались"
 
