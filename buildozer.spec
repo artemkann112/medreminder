@@ -1,27 +1,41 @@
 [app]
+
 title = MedReminder
+
 package.name = medreminder
-package.domain = org.test
+package.domain = org.artemkann112.medreminder
+
 source.dir = .
-source.include_exts = py,png,jpg,kv,atlas
-source.exclude_exts = __pycache__,*.pyc
+source.include_exts = py,png,jpg,kv,atlas,ttf
+
+version = 1.1
+
+# Kivy 2.3.1: исправлена совместимость с новыми NDK-компиляторами
+# (ошибка glShaderSource в cgl_gl.c, из-за неё падали сборки №40 и №41)
+requirements = python3,kivy==2.3.1
+
 orientation = portrait
+fullscreen = 0
 
-# Критически важные настройки для Android
-android.api = 31
-android.minapi = 21
-android.ndk = 25b
+icon.filename = icon.png
+presplash.filename = splash.png
 
-# Разрешения: без WRITE_EXTERNAL_STORAGE приложение будет падать при сохранении данных
-android.permissions = INTERNET, WRITE_EXTERNAL_STORAGE, READ_EXTERNAL_STORAGE
+android.api = 33
+android.minapi = 24
+android.archs = arm64-v8a
 
-# Иконка и картинка (если есть в папке проекта, иначе можно удалить эти строки)
-# icon.filename = %(source.dir)s/icon.png
-# presplash.filename = %(source.dir)s/presplash.png
+android.ndk = 26b
 
-# Не указываем p4a.source_dir! GitHub Actions сам скачает нужную версию python-for-android.
-# Указание пути здесь ломает сборку на сервере.
+android.permissions =
+
+android.allow_backup = True
+android.accept_sdk_license = True
+
+log_level = 2
+warn_on_root = 1
+
 
 [buildozer]
-log.level = 2
-log.maxfiles = 100
+
+log_level = 2
+warn_on_root = 1
