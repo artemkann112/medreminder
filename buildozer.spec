@@ -1,41 +1,13 @@
 [app]
-
 title = MedReminder
-
 package.name = medreminder
-package.domain = org.artemkann112.medreminder
-
+package.domain = org.test
 source.dir = .
-source.include_exts = py,png,jpg,kv,atlas,ttf
-
-version = 1.1
-
-# Kivy 2.3.1: исправлена совместимость с новыми NDK-компиляторами
-# (ошибка glShaderSource в cgl_gl.c, из-за неё падали сборки №40 и №41)
-requirements = python3,kivy==2.3.1
-
+source.include_exts = py,png,jpg,kv,atlas
 orientation = portrait
-fullscreen = 0
-
-icon.filename = icon.png
-presplash.filename = splash.png
-
-android.api = 33
-android.minapi = 24
-android.archs = arm64-v8a
-
-android.ndk = 26b
-
-android.permissions =
-
-android.allow_backup = True
-android.accept_sdk_license = True
-
-log_level = 2
-warn_on_root = 1
-
-
-[buildozer]
-
-log_level = 2
-warn_on_root = 1
+android.api = 31
+android.minapi = 21
+android.ndk = 25b
+android.permissions = INTERNET, WRITE_EXTERNAL_STORAGE, READ_EXTERNAL_STORAGE
+p4a.source_dir = /home/user/.buildozer/android/platform/python-for-android
+# Если p4a.source_dir вызывает проблемы, просто удали эту строку, buildozer сам скачает нужное
