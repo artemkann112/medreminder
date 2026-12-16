@@ -37,7 +37,7 @@ FONT = _FONT_PATH if os.path.exists(_FONT_PATH) else "Roboto"
 
 TRANSPARENT = (1, 1, 1, 0)
 
-BUILD_TAG = "19"
+BUILD_TAG = "20"
 
 THEMES = {
     "light": {
@@ -681,6 +681,16 @@ class MedApp(App):
             self.open_all_files_settings))
         inner.add_widget(all_files_btn)
 
+        inner.add_widget(L("[b]Начать заново[/b]", 17, True,
+                           size_hint_y=None, height=dp(28)))
+        delete_all_btn = RoundedButton(text="Удалить все лекарства",
+                                       font_size=sp(16), bold=True,
+                                       bg_color=C("BRICK"),
+                                       size_hint_y=None, height=dp(52))
+        delete_all_btn.bind(on_press=lambda x: safe_call(
+            self.confirm_reset_all))
+        inner.add_widget(delete_all_btn)
+
         self.set_info = L("", 15, False, C("MUTED"))
         inner.add_widget(self.set_info)
 
@@ -694,7 +704,9 @@ class MedApp(App):
             "открывает нужные настройки. При восстановлении приложение само "
             "находит копии в «Загрузках» и показывает их списком. Внутренняя "
             "копия стирается при удалении приложения — для переезда на новый "
-            "телефон храните копию из «Загрузок».",
+            "телефон храните копию из «Загрузок». «Удалить все лекарства» "
+            "очищает список и историю приёмов, но сначала сама сохраняет "
+            "резервную копию — данные можно вернуть.",
             14, C("MUTED"))
         inner.add_widget(help_text)
 
@@ -1066,6 +1078,69 @@ class MedApp(App):
         content.add_widget(ok_btn)
         popup = styled_popup("Резервная копия", content, size_hint=(0.92, 0.5))
         ok_btn.bind(on_press=lambda x: popup.dismiss())
+        popup.open()
+
+    def confirm_reset_all(self):
+        if not self.meds:
+            self.set_info.text = "Список лекарств и так пуст"
+            return
+        content = BoxLayout(orientation='vertical', padding=dp(14),
+                            spacing=dp(12))
+        content.add_widget(L(
+            "Удалить [b]все[/b] лекарства и всю историю приёмов?\n\n"
+            f"Сейчас в списке лекарств: [b]{len(self.meds)}[/b].\n\n"
+            "Перед удалением приложение автоматически сохранит резервную "
+            "копию — в «Загрузки» и во внутреннюю папку. Если передумаете, "
+            "вернуть всё можно через «Восстановить из копии».\n\n"
+            "Имя и тема останутся без изменений.", 15, True))
+        btns = BoxLayout(size_hint_y=None, height=dp(56), spacing=dp(10))
+        yes_btn = RoundedButton(text="Да, удалить всё", font_size=sp(16),
+                                bold=True, bg_color=C("BRICK"))
+        no_btn = RoundedButton(text="Отмена", font_size=sp(16), bold=True,
+                               bg_color=C("LIGHT"), color=C("DARK"))
+        btns.add_widget(yes_btn)
+        btns.add_widget(no_btn)
+        content.add_widget(btns)
+        popup = styled_popup("Начать заново", content, size_hint=(0.92, 0.6))
+
+        def on_yes(instance):
+            def _do_yes():
+                data = {
+                    "app": "MedReminder",
+                    "version": 1,
+                    "created": datetime.now().isoformat(timespec='seconds'),
+                    "user_name": self.user_name,
+                    "meds": self.meds,
+                }
+                try:
+                    with open(self.latest_file, 'w', encoding='utf-8') as f:
+                        json.dump(data, f, ensure_ascii=False, indent=1)
+                except Exception:
+                    pass
+                try:
+                    fname = f"medreminder_backup_{datetime.now().strftime('%Y-%m-%d')}.json"
+                    with open(os.path.join(self.get_backup_dir(), fname),
+                              'w', encoding='utf-8') as f:
+                        json.dump(data, f, ensure_ascii=False, indent=1)
+                except Exception:
+                    pass
+                self.meds = []
+                self.history_filter = "Все лекарства"
+                self.save_data()
+                popup.dismiss()
+                self.set_week_mode()
+                self.refresh_list()
+                self.update_filter_values()
+                self.set_info.text = ("Все лекарства удалены. Прежние данные "
+                                      "сохранены в резервной копии в "
+                                      "«Загрузках» и во внутренней папке.")
+            safe_call(_do_yes)
+
+        def on_no(instance):
+            popup.dismiss()
+
+        yes_btn.bind(on_press=on_yes)
+        no_btn.bind(on_press=on_no)
         popup.open()
 
     def open_all_files_settings(self):
@@ -1935,14 +2010,28 @@ class MedApp(App):
                         upcoming_slots += 1
                 d += timedelta(days=1)
 
+        self.hist_counter.text = ""
+
         if taken_slots + missed_slots + upcoming_slots > 0:
             miss_color = C("OK_HEX") if missed_slots == 0 else C("BAD_HEX")
-            self.hist_counter.text = (
-                f"Принято: {taken_slots}  ·  "
-                f"Пропущено: [b][color={miss_color}]{missed_slots}[/color][/b]  ·  "
-                f"Ожидается: {upcoming_slots}")
-        else:
-            self.hist_counter.text = "Курсы ещё не начались"
+            summary_card = RoundedBox(orientation='vertical',
+                                      size_hint_y=None, height=dp(132),
+                                      padding=dp(12), spacing=dp(4))
+            summary_card.bg_color = C("CARD")
+            summary_card.add_widget(L("[b]Общая сводка[/b]", 18, True,
+                                      C("GREEN"), halign='left',
+                                      size_hint_y=None, height=dp(28)))
+            summary_card.add_widget(L(
+                f"Принято всего: [b]{taken_slots}[/b]", 16, False,
+                halign='left', size_hint_y=None, height=dp(26)))
+            summary_card.add_widget(L(
+                f"Пропущено всего: [b][color={miss_color}]{missed_slots}"
+                f"[/color][/b]", 16, True, halign='left',
+                size_hint_y=None, height=dp(26)))
+            summary_card.add_widget(L(
+                f"Ожидается: {upcoming_slots}", 16, False, halign='left',
+                size_hint_y=None, height=dp(26)))
+            self.hist_layout.add_widget(summary_card)
 
         self.hist_layout.add_widget(L("[b]Сводка по лекарствам[/b]", 17, True,
                                       C("GREEN"), halign='left',
@@ -1968,6 +2057,16 @@ class MedApp(App):
             tk = sum(k for _, k, _ in per_meal)
             pct = round(100 * tk / tot) if tot > 0 else 0
 
+            med_missed = 0
+            d = start
+            while d <= end_full:
+                d_iso = d.isoformat()
+                if d <= today:
+                    for meal in meals:
+                        if not self.is_taken(m, d_iso, meal):
+                            med_missed += 1
+                d += timedelta(days=1)
+
             card = RoundedBox(orientation='vertical', size_hint_y=None,
                               height=dp(100), padding=dp(10), spacing=dp(3))
             card.bg_color = C("CARD")
@@ -1987,6 +2086,11 @@ class MedApp(App):
             card.add_widget(L(f"Принято {tk} из {tot} приёмов ({pct}%)", 13,
                               True, done_color, halign='left',
                               size_hint_y=None, height=dp(20)))
+
+            miss_color_m = C("OK_HEX") if med_missed == 0 else C("BAD_HEX")
+            card.add_widget(L(
+                f"Пропущено: [b][color={miss_color_m}]{med_missed}[/color][/b]",
+                13, True, halign='left', size_hint_y=None, height=dp(20)))
 
             for meal, k, t in per_meal:
                 card.add_widget(L(f"     {meal}: {k} из {t}", 13, False,
